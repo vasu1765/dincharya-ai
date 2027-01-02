@@ -177,8 +177,8 @@ def refused_by_database(env):
 
 
 def outage(env):
-    """The connection is lost at the moment a reminder is sent, for 230 seconds. The case starts the bot again as the host does. The
-    reminder arrives within seconds of the return, once."""
+    """The connection is lost at the moment a reminder is sent, for 230 seconds. The bot goes on without it, also after a start in that time,
+    and tries no reminder again. The reminder arrives within seconds of the return, once."""
     title, pid = make(env, "Flugel", 6)
     mark, due, worker = env.api.mark(), 0, None
     until = time.monotonic() + 60
@@ -195,17 +195,21 @@ def outage(env):
         time.sleep(0.3)
     check(worker, "the bot was never at its claim")
     try:
-        env.proc.wait(40)
-        check(env.proc.returncode == 75, f"exit {env.proc.returncode}: {env.worker_log(tail=600)}")
         attempts = lambda: env.q("SELECT s.attempts FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s", (pid,))[0][0]
-        check(slot_state(env, pid) == ["pending"] and attempts() == 1, f"{slot_state(env, pid)}, {attempts()} attempts")
-        crash(env)                                          # a start without a connection tries no reminder
-        check(env.proc.returncode == 75 and attempts() == 1, f"exit {env.proc.returncode}, {attempts()} attempts")
+        away = lambda: env.q("SELECT count(*) FROM beta.telegram_state WHERE state='away'") == [(1,)]
+        until = time.monotonic() + 40
+        while not (attempts() == 1 and slot_state(env, pid) == ["pending"] and away()) and time.monotonic() < until:
+            time.sleep(0.3)
+        running(env)
+        check(slot_state(env, pid) == ["pending"] and attempts() == 1 and away(), f"{slot_state(env, pid)}, {attempts()} attempts, away {away()}")
+        env.stop_worker()
+        env.start_worker()                                  # a start without a connection tries no reminder
         time.sleep(max(0, 230 - (time.monotonic() - due)))
+        running(env)
+        check(slot_state(env, pid) == ["pending"] and attempts() == 1, f"{slot_state(env, pid)}, {attempts()} attempts after the start")
     finally:
         env.api.resume()
-    env.restart(kill=False)
-    wait_state(env, pid, "sent", 10)
+    wait_state(env, pid, "sent", 15)                        # it looks for Telegram each 5 seconds
     time.sleep(5)
     check(len(named(env, mark, title)) == 1 and not notices(env, mark, LATE, HELD), f"{env.api.sent_texts(mark)}")
     running(env)

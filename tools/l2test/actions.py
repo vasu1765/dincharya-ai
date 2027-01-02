@@ -498,14 +498,14 @@ def brought_back(env):
 
 def joiners(env):
     """Hindi spellings and emoji with their invisible joiners arrive unchanged in the preview, the database and Telegram, from a form and as a sentence."""
-    for name, at_time in (("शक्\u200dति पूजा", "01:41"), ("श्री\u200cमान भोज", "01:43"), ("Family 👨\u200d👩\u200d👧 dinner", "01:47")):
+    for hour, (name, at_time) in enumerate((("शक्\u200dति पूजा", "01:41"), ("श्री\u200cमान भोज", "01:43"), ("Family 👨\u200d👩\u200d👧 dinner", "01:47")), 2):      # no two at one time
         shown = done(act(env, "schedule.create", dict(title=name, time=at_time, repeat={"kind": "once", "date": ahead(6)})))
         check(shown["title"] == shown["after"]["title"] == name and name in shown["text"], ascii(shown))
         check(facts(env, done(confirm(env, shown), "saved")["schedule_id"])["title"] == name, "the saved title")
-        said = done(act(env, "text.send", dict(text=f"{name} on {ahead(7)} at 2:13 AM")))
+        said = done(act(env, "text.send", dict(text=f"{name} on {ahead(7)} at {hour}:13 AM")))
         check(said["title"] == name, ascii(said))
         done(confirm(env, said), "saved")
-        tap(env, ask(env, f"Schedule {name} on {ahead(8)} at 2:17 AM", name), "Confirm")
+        tap(env, ask(env, f"Schedule {name} on {ahead(8)} at {hour}:17 AM", name), "Confirm")
         check(env.q("SELECT count(*) FROM beta.proposal WHERE title=%s AND state='active'", (name,)) == [(3,)], ascii(name))
     clean(env)
 

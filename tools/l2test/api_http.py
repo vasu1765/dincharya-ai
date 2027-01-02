@@ -102,7 +102,8 @@ def parts(env):
     check(chosen["parts"] == dict(learning=True, routines=True, bills=True, reflection=True) and chosen["usual_minutes"] == 45
           and chosen["study_windows"] == [{"weekdays": [1, 2, 3, 4, 5], "from": "18:00", "to": "21:00"}], f"{chosen}")
     state = served.get("health")
-    check(state["bot"] == dict(receiving=True, sending=True) and state["reminders"]["unconfirmed_7d"] == 1 and state["reminders"]["missed_7d"] == 1
+    bot = state["bot"]
+    check(bot["receiving"] and bot["sending"] and bot["telegram"]["state"] == "ok" and state["reminders"]["unconfirmed_7d"] == 1 and state["reminders"]["missed_7d"] == 1
           and state["approval_ends"] and state["backup_copy"], f"{state}")
 
 
@@ -195,7 +196,7 @@ def faults(env):
     check(started == subprocess.run(["docker", "inspect", "-f", "{{.State.StartedAt}}", served.container], capture_output=True, text=True).stdout, "restarted")
     check("Today" in told(env, "/today"), "the bot did not come back")
     served.switch("bot", False)
-    check(served.get("health")["bot"] == dict(receiving=False, sending=False) and served.get("dashboard")["appointments"], "the bot is off")
+    check(served.get("health")["bot"] == dict(receiving=False, sending=False, telegram=None) and served.get("dashboard")["appointments"], "the bot is off")
     served.switch("bot", True)
     served.until(lambda: served.get("health")["bot"]["receiving"])
 
