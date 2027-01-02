@@ -135,8 +135,9 @@ class Change(
                     }
                     is Look.NotHandedIn -> {
                         changes.unfinished.remove(now.id)                // the same id waits for the next tap
-                        val trouble = if (seen.code == "bot_off") Trouble.BotOff else when (seen.problem) {
+                        val trouble = when (seen.problem) {
                             Problem.NotReachable, Problem.NotFound -> Trouble.Offline
+                            Problem.BotOff -> Trouble.BotOff
                             Problem.NotConnected, Problem.TokenRefused, Problem.BadAddress -> Trouble.NotConnected
                             else -> Trouble.Internal
                         }

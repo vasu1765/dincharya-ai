@@ -215,7 +215,7 @@ internal fun TroubleText(state: ChangeState, modifier: Modifier = Modifier, stay
     val sentence = when (trouble) {
         Trouble.Offline -> stringResource(R.string.t_offline)
         Trouble.NotConnected -> stringResource(R.string.t_not_connected)
-        Trouble.BotOff -> stringResource(R.string.t_bot_off)
+        Trouble.BotOff -> stringResource(R.string.problem_bot_off)
         Trouble.NotRun -> stringResource(R.string.t_not_run)
         Trouble.Expired -> stringResource(R.string.t_expired)
         Trouble.Changed -> stringResource(R.string.t_changed)
