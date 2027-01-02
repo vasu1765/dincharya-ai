@@ -11,7 +11,7 @@ from dincharya.actions import kinds
 from dincharya.api import notify
 
 from .actions import act, app, result
-from .cases import IST, buttons, cancel, check, press, unsettled
+from .cases import IST, buttons, check, confirmation, press, say, unsettled
 from .companion import make, make_due as telegram_due, named, nothing, one, wait_named
 
 WAIT = 90
@@ -194,8 +194,8 @@ def newest(env):
 
 def cancelled(env):
     """Cancelled after the phone armed it: the phone hears it, and its receipt does no harm."""
-    title, pid, slot, phone = prepared(env, "Fife", 20)
-    cancel(env, pid)
+    title, _, slot, phone = prepared(env, "Fife", 20)
+    press(env, *confirmation([one(say(env, f"Cancel {title}"))]))
     due(env, slot)
     check(slot in feed(env, phone)["settled"], "not settled")
     receipt(env, "shown", phone, slot)
