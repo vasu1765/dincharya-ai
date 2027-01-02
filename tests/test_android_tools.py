@@ -132,6 +132,14 @@ class DeviceCases(Base):
         self.assertEqual(quiet(ring.main, ["--case", "doze"])[0], 2)
         self.assertNotIn("force-idle", str(lab.mock_calls))
 
+    def test_a_restart_counts_only_when_the_phone_started_after_the_preparation(self):
+        due = datetime(2030, 1, 1, tzinfo=ring.IST)
+        saved = dict(alarms=["901"], receipts=[dict(what="Shown", at=str(due + timedelta(seconds=40)), reminder=dict(id="900", due=str(due)))])
+        self.assertTrue(ring.restarted(saved, due.timestamp() + 20)[0])
+        self.assertFalse(ring.restarted(saved, due.timestamp() + 60)[0])
+        self.assertFalse(ring.restarted(dict(saved, alarms=[]), due.timestamp() + 20)[0])
+        self.assertFalse(ring.restarted(dict(saved, receipts=[]), due.timestamp() + 20)[0])
+
     def test_restart_preparation_failure_also_cleans_the_lab(self):
         lab = mock.Mock()
         lab.prepare.side_effect = winrun.Refused("no alarms")
@@ -146,6 +154,8 @@ class DeviceCases(Base):
     def test_revoke_only_a_temporary_lab_grant(self):
         for marker in ("temporary", ""):
             lab = ring.Lab.__new__(ring.Lab)
+            lab.serial = None
+            self.patch(ring.longrun, "Lab", mock.Mock())
             lab.shell = mock.Mock()
             lab.inside = mock.Mock(return_value=marker)
             lab.clean()

@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Does a reminder ring on the phone, and how late? Only the lab app, with an invented reminder and without a laptop.
+"""Does a reminder ring on the phone, and how late? Only the lab app, with an invented reminder and a laptop that is away.
 
-    ring.py                  the cases below, about two minutes each, Doze 45. The phone must not be in use: the screen goes off.
+    ring.py                  the cases below, about four minutes each, Doze 45. The phone must not be in use: the screen goes off.
     ring.py --case doze      one of them
     ring.py --case doze --backend FILE --address-file FILE
                              the reminder comes from the disposable service (api_backend.py --minutes 70), over the https address in that private
                              file: does its receipt reach the laptop while the phone is still in Doze?
     ring.py --again look     what happened, after the connection to the phone was lost
-    ring.py before-restart   prepares a restart; then the owner restarts and unlocks the phone
+    ring.py before-restart   prepares a restart; the owner restarts and unlocks the phone within two minutes after "Ready"
     ring.py after-restart    looks what happened, within 25 minutes
 
-The book of reminders is written into the lab app, and the lab app of the last build is installed again, which makes it set its alarms as
+An app without a connection keeps no reminders, so the lab app is first connected to a small service, which then goes away; at the end it forgets
+the connection. The book of reminders is written into the lab app, and the lab app of the last build is installed again, which makes it set its alarms as
 after any update. The receipt in the book says when it rang. Before a state is changed a watcher waits on the phone: it notes the screen, the
 process and Doze until the due time and then takes all back, also without this laptop. What it noted decides whether a case proves its state.
 Of the phone's own state only lines that name the lab app are read."""
@@ -19,6 +20,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import json
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -40,9 +42,10 @@ CASES = {"background": "screen on, another app in front", "off": "screen off", "
 BOOK = "no_backup/reminders.json"
 GRANT = "no_backup/ring-grant"
 PERMISSION = f"--user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS"
+PORT = 8791                                            # only for the moment of connecting, over adb
 NOTES = "/data/local/tmp/dincharya-ring"
 IST = timezone(timedelta(hours=5, minutes=30))
-SOON, LATER, DEEP = 100, 1500, 2400  # seconds from the preparation to the due time. Nearer than half an hour Android refuses deep Doze
+SOON, LATER, DEEP = 180, 1500, 2400  # seconds from the preparation to the due time. Nearer than half an hour Android refuses deep Doze
 
 
 def book(now, due):
@@ -50,6 +53,16 @@ def book(now, due):
     at = lambda moment: moment.isoformat(timespec="seconds")
     return dict(phone="00000000-0000-4000-8000-00000000000a", channel="phone_first", checked_at=at(now),
                 reminders=[dict(id=key, event_id=key, title="Invented reminder", starts=at(when), due=at(when)) for key, when in due.items()])
+
+
+def restarted(saved, booted):
+    """(passed, words) for the reminder that came due while the phone was off and for the later one."""
+    first, later = late(saved, "900"), "901" in saved.get("alarms", ())
+    rang = first is not None and next(datetime.fromisoformat(row["at"]).timestamp() for row in saved["receipts"] if row["reminder"]["id"] == "900")
+    if rang is not False and rang < booted:
+        return False, "NOT PROVED: the first reminder rang before the phone started again"
+    return first is not None and later, (f"due during the restart: {'no receipt' if first is None else f'shown {first:.0f} s late'}; "
+                                         f"the later alarm is {'set' if later else 'NOT set'}")
 
 
 def late(saved, key):
@@ -114,8 +127,20 @@ class Lab:
         elif "granted=true" not in permission:
             raise winrun.Refused("unknown notification permission")
 
+    def connect(self):
+        token = secrets.token_urlsafe(32)
+        stub, way = longrun.Stub(token, PORT), f"tcp:{PORT}"
+        stub.start()
+        try:
+            self.phone.adb("reverse", way, way)
+            longrun.Lab(self.serial).connect(f"http://127.0.0.1:{PORT}", token)
+        finally:
+            self.phone.adb("reverse", "--remove", way, check=False)
+            stub.stop()
+
     def prepare(self, *seconds):
         """Keys and due times, with their alarms set."""
+        self.connect()
         self.allow()
         # After a force stop, as by clean(), Android tells an app nothing until it is opened, not even its update.
         self.shell(f"am start --user 0 -W -n {winrun.APP}/app.dincharya.MainActivity", timeout=60)
@@ -163,6 +188,10 @@ class Lab:
 
     def clean(self):
         self.shell(f"pkill -f '[d]incharya-ring'; rm -f {NOTES}", check=False)
+        try:
+            longrun.Lab(self.serial).connect()                      # without a token: the app forgets the connection
+        except winrun.Refused as exc:
+            print("the lab app may still hold the token of a service that is gone:", exc, flush=True)
         self.shell(f"am force-stop --user 0 {winrun.APP}", check=False)
         if "temporary" in self.inside(f"test -f {GRANT} && echo temporary", check=False):
             self.shell(f"pm revoke {PERMISSION}")
@@ -216,9 +245,6 @@ class Laptop:
                 return now
             time.sleep(0.5)
         return None
-
-    def close(self):
-        self.link.connect()                                         # without a token: the app forgets the connection
 
 
 def run(lab, case, laptop=None):
@@ -294,11 +320,12 @@ def main(argv=None):
             print("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time")
             return 1 if seconds is None or not 0 <= seconds <= 10 else 0
         if args.step == "after-restart":
-            saved = lab.saved()
-            first, second = late(saved, "900"), "901" in saved.get("alarms", ())
-            there = winrun.APP in lab.shell(f"dumpsys alarm | grep {winrun.APP}", check=False)
-            print(f"due during the restart: {'no receipt' if first is None else f'shown {first:.0f} s late'}; the later alarm is {'set' if second and there else 'NOT set'}")
-            return 0 if first is not None and second and there else 1
+            uptime = float(lab.shell("cat /proc/uptime").split()[0])
+            passed, words = restarted(lab.saved(), lab.now().timestamp() - uptime)
+            if passed and winrun.APP not in lab.shell(f"dumpsys alarm | grep {winrun.APP}", check=False):
+                passed, words = False, words + ", but Android has none"
+            print("PASSED:" if passed else "FAILED:", words)
+            return 0 if passed else 1
         results = []
         for case in args.case or CASES:
             try:
@@ -314,11 +341,7 @@ def main(argv=None):
         raise
     finally:
         if not keep:
-            try:
-                if laptop:
-                    laptop.close()
-            finally:
-                lab.clean()
+            lab.clean()
 
 
 if __name__ == "__main__":
