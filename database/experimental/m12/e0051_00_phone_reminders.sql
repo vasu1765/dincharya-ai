@@ -3,8 +3,8 @@
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
-    OR to_regprocedure('beta.reader_scope()') IS NULL
- THEN RAISE EXCEPTION 'e0049 PG17 candidate required'; END IF;
+    OR to_regprocedure('beta.app_call(beta.ui_call)') IS NULL
+ THEN RAISE EXCEPTION 'e0050 PG17 candidate required'; END IF;
 END $$;
 SELECT pg_advisory_xact_lock(18890421);
 SET LOCAL ROLE personal_executor;
@@ -89,9 +89,9 @@ BEGIN
   -- The laptop was off. The phone may well have rung, and its receipt is still on the way.
   ['beta.take_trouble(bigint,bigint)','t.kind=''late'' AND t.ticket IS NULL',
    't.kind=''late'' AND t.ticket IS NULL AND (t.noted_at<clock_timestamp()-interval ''2 hours'' OR NOT beta.phone_armed(t.slot))'],
-  -- From 2^62 on a request is one of the app (e0050), and its answer never goes to Telegram.
+  -- The answer to a change from the app (e0050) never goes to Telegram.
   ['beta.take_trouble(bigint,bigint)','c.state=''uncertain'' AND c.epoch=ep',
-   'c.state=''uncertain'' AND c.epoch=ep AND coalesce(c.reply_update,0)<4611686018427387904'],
+   'c.state=''uncertain'' AND c.epoch=ep AND NOT beta.app_call(c)'],
   ['beta.calendar(bigint,bigint,date,date)','WHEN s.state=''sent'' THEN ''sent''','WHEN s.state=''sent'' OR s.state<>''pending'' AND beta.phone_showed(s.id) THEN ''sent'''],
   ['beta.calendar(bigint,bigint,date,date)','(s.state IN (''sent'',''uncertain'',''dead'') OR','(s.state IN (''sent'',''uncertain'',''dead'') OR beta.phone_showed(s.id) OR'],
   ['beta.yesterday(bigint,bigint)','WHEN s.state=''sent'' THEN ''sent''','WHEN s.state=''sent'' OR s.state<>''pending'' AND beta.phone_showed(s.id) THEN ''sent'''],
