@@ -99,7 +99,7 @@ class Service:
         try:
             line.request(method, path, body, {"Authorization": "Bearer " + (self.token if token is None else token)})
             answer = line.getresponse()
-            return answer.status, json.loads(answer.read())
+            return answer.status, json.loads(answer.read() or b"{}")
         except http.client.HTTPException as exc:
             raise OSError(type(exc).__name__) from None
         finally:

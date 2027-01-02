@@ -124,6 +124,7 @@
     <string name="t_new_preview">Yeh naya preview hai.</string>
     <string name="t_closed">Yeh preview pehle hi band ho chuka tha. Aur kuch save nahi hua.</string>
     <string name="t_gone">Yeh schedule ya tareekh badal gayi ya cancel ho gayi. Kuch save nahi hua.</string>
+    <string name="t_needs_choice">Pehle ek baar sabhi lunar schedules ke liye chunein ki mahinon ke naam kaise hon aur kaun se mahine gine jaayein: Settings, %1$s. Phir “Check karein” dabayein.</string>
     <string name="t_internal">Laptop ne error bataya. Phir koshish se pehle schedule dekhein.</string>
     <string name="this_date">Yeh tareekh: %1$s</string>
     <string name="all_dates">Sabhi tareekhein</string>
@@ -179,7 +180,7 @@
     <string name="channel_telegram">Sirf Telegram</string>
     <string name="channel_telegram_note">Jaise ab tak</string>
     <string name="channel_phone">Pehle yeh phone, zaroorat par Telegram</string>
-    <string name="channel_phone_note">Android ki permission ho to synced reminders offline bhi baj sakte hain. Laptop online ho aur 90 second tak confirmation na mile to Telegram backup bhejta hai. Dono aa sakte hain. Done ek hi baar gina jaata hai.</string>
+    <string name="channel_phone_note">Android ki permission ho to synced reminders offline bhi baj sakte hain. Laptop online ho aur 90 second tak confirmation na mile to Telegram backup bhejta hai. Dono aa sakte hain. “Ho gaya” ek hi baar gina jaata hai.</string>
     <string name="channel_both">Dono ek saath</string>
     <string name="channel_both_note">Har reminder do baar aata hai.</string>
     <string name="channel_not_taken">Laptop ne yeh choice nahi li. Reminders pehle jaise aayenge.</string>

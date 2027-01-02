@@ -1,6 +1,9 @@
 package app.dincharya.e2e
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -48,16 +51,16 @@ class ActionJourneyTest : Journey() {
     fun oneLineWithAQuestion() {
         val name = named("Violin")
         tap(R.string.add)
-        write("$name on ${today.plusDays(9)} at 5")
+        write("$name on ${today.plusDays(9)} at 8")
         tap(R.string.preview)
-        choose("5 PM")
-        see(word(R.string.not_saved_yet), name, "5:00 PM")
+        choose("8 PM")
+        see(word(R.string.not_saved_yet), name, "8:00 PM")
         assertFalse("saved before Confirm", "active" in backend("saved $name"))
         confirm()
-        proves("saved $name", "active once 17:00", "android", "['${short(today.plusDays(9))} 17:00']")
-        proves("say /rules $name", name, "5:00 PM")
+        proves("saved $name", "active once 20:00", "android", "['${short(today.plusDays(9))} 20:00']")
+        proves("say /rules $name", name, "8:00 PM")
         tap(R.string.open_schedule)
-        see(name, "5:00 PM")
+        see(name, "8:00 PM")
     }
 
     @Test
@@ -96,6 +99,15 @@ class ActionJourneyTest : Journey() {
         press("11 · ")
         tap(R.string.done_choosing)
         tap(R.string.preview)
+        see(word(R.string.t_needs_choice, word(R.string.settings_lunar)))          // nothing chosen yet on this laptop
+        first(R.string.settings)
+        press(word(R.string.settings_lunar))
+        choose(word(R.string.settings_purnimanta))
+        choose(word(R.string.inter_ordinary))
+        tap(R.string.preview)
+        confirm()
+        place(R.string.today)                                            // the form stands there as it was
+        tap(R.string.preview)
         see(word(R.string.not_saved_yet), name, word(R.string.first_dates), "3:20 AM")
         confirm()
         proves("saved $name", "active", "03:20", "android")
@@ -123,16 +135,12 @@ class ActionJourneyTest : Journey() {
         val (first, second) = named("Harp") to named("Oboe")
         made("$first every day at 3:30 PM for 5 minutes; none")
         tap(R.string.add)
-        write(second)
-        time(3, 32, "PM")
-        tap(R.string.pick_repeat)
-        tap(R.string.repeat_daily)
-        tap(R.string.done_choosing)
+        write("$second on ${today.plusDays(9)} at 3:32 PM for 5 minutes; none")
         tap(R.string.preview)
         see(word(R.string.overlaps_title), first)
         tap(R.string.save_anyway)
         see(word(R.string.saved_plain))
-        proves("saved $second", "active daily 15:32")
+        proves("saved $second", "active once 15:32")
         for (name in listOf(first, second)) backend("confirm Cancel $name")      // others look at these hours too
     }
 
@@ -268,6 +276,7 @@ class ActionJourneyTest : Journey() {
         back()
         see(word(R.string.unfinished_one, name))
         backend("found")
+        until("how it ended", 40_000) { there(says(word(R.string.unfinished_saved, name))) }          // the phone asks less and less often
         press(word(R.string.unfinished_saved, name))
         gone(word(R.string.unfinished_saved, name))
         proves("saved $name", "active once 16:30")
@@ -299,10 +308,11 @@ class ActionJourneyTest : Journey() {
         write(sentence)
         backend("api off")
         tap(R.string.preview)
-        see(word(R.string.t_offline))
+        see(word(R.string.link_service_away), word(R.string.unsure_saved))                  // a sentence can save at once, as with a bill
         find(hasText(sentence)).assertExists()
         assertEquals("nothing", backend("saved $name"))
         backend("api on")
+        until("the answer of the laptop", 40_000) { there(says(word(R.string.t_not_run))) }
         tap(R.string.preview)
         see(word(R.string.not_saved_yet))
         confirm()
@@ -339,7 +349,7 @@ class ActionJourneyTest : Journey() {
         val last = fields.fetchSemanticsNodes().size - 1
         fields[last].performTextReplacement("$minute")
         fields[last - 1].performTextReplacement("$hour")
-        find(hasText(half) and hasClickAction()).performClick()
+        find(SemanticsMatcher(half) { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.replace(".", "").equals(half, true) } } and hasClickAction()).performClick()          // also "p.m."
         tap(R.string.done_choosing)
         gone(word(R.string.settings_cancel))
     }

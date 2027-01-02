@@ -124,6 +124,7 @@
     <string name="t_new_preview">यह नई जाँच है।</string>
     <string name="t_closed">यह जाँच पहले ही बंद हो चुकी थी। और कुछ सेव नहीं हुआ।</string>
     <string name="t_gone">यह शेड्यूल या तारीख़ बदल गई या रद्द हो गई। कुछ सेव नहीं हुआ।</string>
+    <string name="t_needs_choice">पहले एक बार सभी चंद्र शेड्यूल के लिए चुनें कि महीनों के नाम कैसे हों और कौन से महीने गिने जाएँ: सेटिंग, %1$s। फिर “जाँचें” दबाएँ।</string>
     <string name="t_internal">लैपटॉप ने त्रुटि बताई। फिर कोशिश से पहले शेड्यूल देखें।</string>
     <string name="this_date">यह तारीख़: %1$s</string>
     <string name="all_dates">सभी तारीख़ें</string>
@@ -179,7 +180,7 @@
     <string name="channel_telegram">सिर्फ़ Telegram</string>
     <string name="channel_telegram_note">जैसे अब तक</string>
     <string name="channel_phone">पहले यह फ़ोन, ज़रूरत पर Telegram</string>
-    <string name="channel_phone_note">अनुमति मिलने पर सिंक किए गए रिमाइंडर ऑफ़लाइन भी बज सकते हैं। लैपटॉप ऑनलाइन हो और 90 सेकंड तक पुष्टि न मिले तो Telegram भी बैकअप भेजता है। दोनों आ सकते हैं। पूरा एक ही बार गिना जाता है।</string>
+    <string name="channel_phone_note">अनुमति मिलने पर सिंक किए गए रिमाइंडर ऑफ़लाइन भी बज सकते हैं। लैपटॉप ऑनलाइन हो और 90 सेकंड तक पुष्टि न मिले तो Telegram भी बैकअप भेजता है। दोनों आ सकते हैं। “हो गया” एक ही बार गिना जाता है।</string>
     <string name="channel_both">दोनों एक साथ</string>
     <string name="channel_both_note">हर रिमाइंडर दो बार आता है।</string>
     <string name="channel_not_taken">लैपटॉप ने यह चुनाव नहीं लिया। रिमाइंडर पहले जैसे आएँगे।</string>

@@ -117,7 +117,7 @@ class ChangeTest {
         val one = shown()
         laptop.next += unknown                                           // and then the laptop does not know it
         one.confirm(); runCurrent(); advanceTimeBy(5_000)
-        assertEquals(Trouble.Offline, one.state.trouble); assertEquals("Walk", one.state.preview!!.title)
+        assertEquals(Trouble.NotRun, one.state.trouble); assertEquals("Walk", one.state.preview!!.title)
         one.confirm(); runCurrent()
         assertEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("paused", one.state.saved!!.outcome)
     }

@@ -29,6 +29,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // only the languages of the app. The libraries also bring a pseudo language, which a phone in English was given: invisible signs around every word
+    androidResources { localeFilters += listOf("en", "en-rIN", "hi", "b+hi+Latn") }
     // build.py puts tests/fixtures/api-v1 of the repository here: the same examples as the Python tests.
     // In the debug app, for local tests, previews and the phone; never in the app the owner uses daily.
     sourceSets.named("debug") {

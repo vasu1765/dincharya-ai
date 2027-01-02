@@ -301,7 +301,7 @@ def doze(lab, stub):
     # a phone on its charger turns the screen on when the power goes, so the power goes first
     undone(lab, "dumpsys battery unplug; sleep 3; input keyevent SLEEP; sleep 3; dumpsys deviceidle force-idle; "
                 f"for i in 1 2 3; do sleep 20; {look}; done",
-           105, "dumpsys deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP")
+           105, "dumpsys deviceidle unforce; dumpsys deviceidle motion; dumpsys battery reset; input keyevent WAKEUP")
     time.sleep(110)
     lab.phone(seconds=180)
     return None

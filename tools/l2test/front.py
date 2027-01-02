@@ -51,6 +51,8 @@ class Front:
             answer = line.getresponse()
             data = answer.read()
             line.close()
+        except ConnectionRefusedError:
+            return self.reply(request, 502, b"", [])                     # as tailscale serve says it
         except (OSError, HTTPException):
             return self.end(request)
         if self.loses and request.command == "POST" and request.path == "/v1/actions" and json.loads(body).get("kind") == self.loses:

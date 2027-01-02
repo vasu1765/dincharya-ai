@@ -359,6 +359,14 @@ class ChangeScreensTest {
     }
 
     @Test
+    fun `what never reached the laptop is called not saved after a minute, and can be closed`() {
+        unfinished.add(Action("never", "preview.confirm", JsonObject(emptyMap())), "Dentist")
+        show { TodayScreen(data, nav) }
+        silent("was not saved"); compose.mainClock.advanceTimeBy(90_000)
+        compose.onNodeWithText("“Dentist” was not saved.", substring = true).performClick(); silent("“Dentist”")
+    }
+
+    @Test
     fun `Today says what is not known, asks once more and then how it ended`() {
         unfinished.add(Action("id-1", "preview.confirm", JsonObject(emptyMap())), "Dentist")
         laptop.next += done(FakeCalls.SAVED)
@@ -403,6 +411,13 @@ class ChangeScreensTest {
         laptop.next += Sent.NotSent(Problem.Unexpected, "invalid_parameter", "text: a sign is not allowed")
         form(); field.performTextInput("Dentist\u00a0tomorrow\t4 pm"); press("Preview")
         laptop.sent.single().same("""{"text":"Dentist tomorrow 4 pm"}"""); says("text: a sign is not allowed"); silent("The laptop reports an error")
+    }
+
+    @Test
+    fun `a lunar schedule without the choice of the months says where to choose`() {
+        laptop.next += FakeCalls.refused("needs_choice", "Choose how the lunar months are named: repeat.convention. Settings has no choice yet.")
+        form(); field.performTextInput("Puja"); press("Preview")
+        says("Settings, Lunar months. Then press Preview again. Your entries stay here."); silent("repeat.convention")
     }
 
     @Test

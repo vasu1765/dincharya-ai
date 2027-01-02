@@ -9,13 +9,16 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -127,6 +131,7 @@ abstract class Journey {
     protected fun proves(command: String, vararg texts: String, millis: Long = 10_000): String {
         val end = System.currentTimeMillis() + millis
         while (true) {
+            compose.waitForIdle()                                        // in a rehearsal a pressed notification arrives only so
             val answer = backend(command)
             val missing = texts.filter { it !in answer }
             if (missing.isEmpty()) return answer
@@ -138,8 +143,17 @@ abstract class Journey {
     /** Seen or read aloud; a row is one sentence for TalkBack. */
     protected fun says(text: String) = hasText(text, substring = true) or hasContentDescription(text, substring = true)
 
-    /** In a rehearsal the clock of Android stands still unless somebody sleeps on it. */
-    protected fun until(what: String, millis: Long = 20_000, true_: () -> Boolean) = compose.waitUntil(what, millis) { SystemClock.sleep(20); true_() }
+    /** In a rehearsal the clock of Android stands still unless somebody sleeps on it, and what stood on the screen instead is printed. */
+    protected fun until(what: String, millis: Long = 20_000, true_: () -> Boolean) = try {
+        compose.waitUntil(what, millis) { SystemClock.sleep(20); true_() }
+    } catch (late: ComposeTimeoutException) {
+        if (Rehearsal.on) println(
+            compose.onAllNodes(SemanticsMatcher("any") { true }).fetchSemanticsNodes().reversed().map { node ->          // a dialog comes first
+                node.config.toList().filter { (key) -> key.name in SHOWN }.joinToString { (key, value) -> if (key.name == "OnClick") "button" else "$value" }
+            }.filter { it.isNotEmpty() }.joinToString("\n", "INSTEAD OF $what\n"),
+        )
+        throw late
+    }
 
     protected fun there(what: SemanticsMatcher) = compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty()
 
@@ -156,12 +170,12 @@ abstract class Journey {
     protected fun see(vararg texts: String) { for (text in texts) find(says(text)).assertExists() }
     protected fun gone(text: String, millis: Long = 20_000) = until("not shown any more: $text", millis) { !there(says(text)) }
 
-    /** A button by its whole word. */
-    protected fun tap(id: Int) = find((hasText(word(id)) or hasContentDescription(word(id))) and hasClickAction()).performClick()
-    protected fun press(text: String) { find(says(text) and hasClickAction()).performClick() }
+    /** A button by its whole word, as soon as it can be pressed. */
+    protected fun tap(id: Int) = find((hasText(word(id)) or hasContentDescription(word(id))) and hasClickAction() and isEnabled()).performClick()
+    protected fun press(text: String) { find(says(text) and hasClickAction() and isEnabled()).performClick() }
 
     /** One of a list, a chip or a day of the week by its whole name. */
-    protected fun choose(text: String) { find((hasText(text) or hasContentDescription(text)) and hasClickAction()).performClick() }
+    protected fun choose(text: String) { find((hasText(text) or hasContentDescription(text)) and hasClickAction() and isEnabled()).performClick() }
     protected fun place(label: Int) {
         closeKeyboard()                                                  // the bar hides while it is open
         find((hasText(word(label)) or hasContentDescription(word(label))) and isSelectable()).performClick()
@@ -189,11 +203,13 @@ abstract class Journey {
     }
 
     protected fun refresh() {
+        compose.onAllNodes(hasScrollToIndexAction()).run { fetchSemanticsNodes().indices.forEach { runCatching { get(it).performScrollToIndex(0) } } }          // further down the finger only scrolls
         compose.onRoot().performTouchInput { swipeDown(startY = height * 0.35f, endY = height * 0.85f, durationMillis = 400) }
         compose.waitForIdle()
     }
 
     private companion object {
+        val SHOWN = setOf("Text", "ContentDescription", "EditableText", "OnClick", "Selected")
         val control by lazy { OkHttpClient.Builder().readTimeout(Duration.ofSeconds(120)).build() }
     }
 }

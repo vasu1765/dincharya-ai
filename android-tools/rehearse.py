@@ -25,6 +25,8 @@ def report(folder, token):
     """(tests, failures) of the last run, with the first lines of each failure."""
     tests, bad = 0, 0
     for file in sorted(folder.glob("TEST-app.dincharya.e2e.*.xml")):
+        for shown in file.read_text(errors="replace").split("INSTEAD OF ")[1:]:                   # what stood on the screen; Journey.find writes it
+            print("INSTEAD OF " + shown.replace(token, "TOKEN")[:3000])
         for case in xml.parse(file).iter("testcase"):
             failure = case.find("failure")
             tests, bad = tests + 1, bad + (failure is not None)
