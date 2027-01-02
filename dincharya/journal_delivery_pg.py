@@ -11,7 +11,7 @@ class PostgresJournalDelivery:
     def __init__(self, attestor, worker):
         if attestor is worker:
             raise ValueError("Delivery attestor must use a separate connection")
-        self.attestor, self.worker = attestor, worker
+        self.attestor, self.worker, self.phone = attestor, worker, None
 
     def _query(self, connection, statement, *args):
         _idle(connection)
@@ -39,6 +39,12 @@ class PostgresJournalDelivery:
     def study(self, claim):
         """(session, topic title) when this reminder belongs to a study plan. Needs the learning schema."""
         return self._query(self.worker,"SELECT * FROM adhyayan.open_session(%s,%s,%s)",claim.epoch,claim.rule_id,claim.occurrence_start)
+
+    def backup(self, claim):
+        """True when the phone was asked first and did not confirm this reminder (e0051)."""
+        if self.phone is None:
+            self.phone = self._query(self.worker,"SELECT to_regprocedure('beta.phone_backup(uuid)') IS NOT NULL")[0]
+        return self.phone and self._query(self.worker,"SELECT beta.phone_backup(%s)",claim.lease)[0]
 
     def finish(self, claim, operation, outcome, evidence_sha256, evidence):
         chat = message = None
