@@ -21,6 +21,7 @@ WORK = {"apk": ("assembleLab", 1200),
         "unit": ("testLabUnitTest", 1200),
         "screens": ("testLabUnitTest --tests *ScreenshotTest", 1200),
         "record": ("testLabUnitTest --tests *ScreenshotTest -Pscreens=record -PscreensDir=build/screens", 1200),
+        "rehearse": ("testLabUnitTest", 1500),                       # only through rehearse.py, which has the backend
         "test-apk": ("assembleLab assembleLabAndroidTest", 1200),
         "lint": ("lintLab", 1200)}
 OPTIONS = "--no-daemon --console=plain"
@@ -91,8 +92,8 @@ def unpack(root, archive, data):
         raise winrun.Refused("copying the source failed: " + out.strip()[-300:])
 
 
-def run(work, revision=None):
-    """Build one committed revision. Returns (exit code, commit, root)."""
+def run(work, revision=None, more=""):
+    """Build one committed revision, with `more` for Gradle. Returns (exit code, commit, root)."""
     winrun.require_idle_run()
     root = winrun.Root.find()
     root.tool("jdk", "bin", "java.exe")
@@ -103,7 +104,7 @@ def run(work, revision=None):
         copy_source(root, commit, names)
         for old in (RECORDED, DIFFERENCES):
             shutil.rmtree(root.path / "src" / old, ignore_errors=True)
-        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}", f"build-{work}.log", limit)
+        code, log = winrun.run_in_src(root, f"gradlew.bat {OPTIONS} {tasks}{more}", f"build-{work}.log", limit)
         if not code and work in APKS:
             (root.path / built_file(work)).write_text(f"{work} {commit}\n")     # install.py names the revision it installs
     print("\n".join(summary(log, 80 if code else 15)))
@@ -130,7 +131,7 @@ def pictures(source, target):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("work", choices=WORK)
+    parser.add_argument("work", choices=[work for work in WORK if work != "rehearse"])
     parser.add_argument("--revision", help="a commit; default HEAD, without uncommitted changes in android/")
     winrun.add_app_argument(parser)
     args = parser.parse_args(argv)

@@ -115,7 +115,7 @@ app on the phone   http://127.0.0.1:PORT
 
 **Steps**
 
-1. `python -B -m tools.l2test.api_backend`, through `idle-run.sh`, starts database, worker, simulated Telegram and API, and adds a month of invented data through Telegram. It writes `port`, `token`, `release` and `control` to a private file and removes everything at its end, also after Ctrl+C or a kill. `--state full`, `parts-off` or `empty`; `--off bot,database,api`.
+1. `python -B -m tools.l2test.api_backend`, through `idle-run.sh`, starts database, worker, simulated Telegram and API, and adds a month of invented data through Telegram. It writes `port`, `token` and `release` to a private file and removes everything at its end, also after Ctrl+C or a kill. `--state full`, `parts-off` or `empty`; `--off bot,database,api`.
 2. `e2e.py --backend FILE` asks `/v1/health` through Windows. It goes on only if the release is the random `test-...` word. Port 8787, the personal one, is always refused.
 3. `adb reverse` for two ports: the API, and `control`, where a test asks for changes outside the phone: `api off`, `database off`, `bot off`, `confirm Schedule ...`. Port and token are arguments of the instrumentation.
 4. Journeys (`androidTest/.../e2e/`): `ReadOnlyJourneyTest` with every screen, a wrong token, hidden amounts, offline and back, and a change from Telegram after pulling down; then `RestartTest` in a new process: what the phone kept, its log, and the deletion of the test token.
