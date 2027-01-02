@@ -1,5 +1,6 @@
 """Where the answers of the API come from: one read-only picture of the database for each request, and the Panchang calculation.
-See docs/engineering/m11/API.md, sections 2 and 4. Nothing here writes."""
+See docs/engineering/m11/API.md, sections 2 and 4. Nothing here writes; the
+requests that are handed to the bot go through acting.py."""
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -35,20 +36,29 @@ class Reader(ScheduleReads):
     def rows(self, call, *args):
         return self.conn.execute(f"SELECT * FROM {call}({','.join(['%s'] * (len(args) + 2))})", (self.owner, self.bot, *args)).fetchall()
 
+    def forms(self):
+        """Every active and paused schedule in fields, by its id. Empty before e0050."""
+        if self.conn.execute("SELECT to_regprocedure('beta.app_rules(bigint,bigint,uuid)') IS NOT NULL").fetchone() != (True,):
+            return {}
+        return {row["id"]: row for row, in self.rows("beta.app_rules", None)}
+
     def value(self, call, *args):
         return self.rows(call, *args)[0][0]
 
 
 @contextmanager
-def connect():
-    """A Reader for one request. All its reads see the same moment."""
+def connect(hand_in=False):
+    """A Reader for one request. All its reads see the same moment. `hand_in`: for dincharya/api/acting.py, where each statement stands alone."""
     try:
         key = (FOLDER / "db.key").read_text().strip()
     except OSError:
         raise NotReady("no key") from None
     with psycopg.connect(host="db", dbname="dincharya_personal_candidate", user="personal_observer", password=key, connect_timeout=3,
                          options="-c statement_timeout=3000 -c lock_timeout=1000 -c TimeZone=UTC") as conn:
-        conn.isolation_level, conn.read_only = psycopg.IsolationLevel.REPEATABLE_READ, True
+        if hand_in:
+            conn.autocommit = True
+        else:
+            conn.isolation_level, conn.read_only = psycopg.IsolationLevel.REPEATABLE_READ, True
         if conn.execute("SELECT to_regprocedure('beta.reader_scope()') IS NOT NULL").fetchone() != (True,):
             raise NotReady("e0049 is missing")
         who = conn.execute("SELECT * FROM beta.reader_scope()").fetchone()

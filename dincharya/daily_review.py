@@ -16,12 +16,13 @@ IST = ZoneInfo("Asia/Kolkata")
 AGENDA_LIMIT = 16  # beta.ui_agenda_v2 returns at most 16 rows (0027)
 STATUS = {"kept":"Not changed","removed":"Future schedule cancelled","replaced":"Replacement confirmed","active":"Confirmed","cancelled":"Cancelled",
           "expired":"Preview expired","paused":"Paused","conflict":"Not saved, that time is already taken",
-          "occurrence_skipped":"Skipped once","occurrence_moved":"Moved once"}
+          "occurrence_skipped":"Skipped once","occurrence_moved":"Moved once","occurrence_restored":"Back at its usual time"}
 NOTICE = {"kept":"Nothing was changed.","removed":"This schedule is already cancelled.","replaced":"This change is already confirmed.",
           "active":"Already confirmed. To change it, open /rules.","cancelled":"Already cancelled.",
           "expired":"This preview expired. Please send the request again.","paused":"This schedule is paused.",
           "conflict":"That time is already taken. Please choose another time.",
-          "occurrence_skipped":"This date is skipped.","occurrence_moved":"This date has moved."}
+          "occurrence_skipped":"This date is skipped.","occurrence_moved":"This date has moved.",
+          "occurrence_restored":"This date is back."}
 
 
 def when(day, clock):
@@ -384,9 +385,13 @@ class Review:
         proposed_end=proposed+timedelta(minutes=duration or 0)
         # ui_agenda_v2 already returns intervals that end after the first day's midnight (an existing overnight
         # block). A proposed overnight interval also reads the following day.
-        rows=self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
-                               (self.owner,self.bot,day,max(day,proposed_end.date()),False)).fetchall()
-        if len(rows)>=AGENDA_LIMIT and rows[-1][1].astimezone(IST)<=proposed_end:
+        exact=getattr(self,"exact_overlaps",False)      # the span itself, from e0050 on
+        if exact:
+            rows=self.conn.execute("SELECT * FROM beta.ui_overlapping(%s,%s,%s,%s)",(self.owner,self.bot,proposed,proposed_end)).fetchall()
+        else:
+            rows=self.conn.execute("SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
+                                   (self.owner,self.bot,day,max(day,proposed_end.date()),False)).fetchall()
+        if not exact and len(rows)>=AGENDA_LIMIT and rows[-1][1].astimezone(IST)<=proposed_end:
             # The agenda is truncated and an unseen row could still overlap: fail closed.
             raise RuntimeError("agenda truncated before the proposed interval ends")
         found=[]

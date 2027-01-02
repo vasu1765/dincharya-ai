@@ -29,6 +29,10 @@ GRANTED = {
     "beta.routines(bigint,bigint)", "beta.routine_days(bigint,bigint,date,date)", "beta.routine_steps(bigint,bigint,uuid)",
     "beta.bills(bigint,bigint)", "beta.bill_dues(bigint,bigint,date)", "beta.bill_totals(bigint,bigint,integer)",
     "beta.reflection_status(bigint,bigint)"}
+# Milestone 12: one write, which only hands in, and its reads.
+GRANTED_M12 = {
+    "beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)", "beta.app_result(bigint,bigint,uuid)", "beta.app_rules(bigint,bigint,uuid)",
+    "beta.phone_feed(bigint,bigint,uuid)"}
 OURS = "n.nspname !~ '^pg_' AND n.nspname<>'information_schema'"
 MIDNIGHT = "((now() AT TIME ZONE 'Asia/Kolkata')::date::timestamp AT TIME ZONE 'Asia/Kolkata')"
 
@@ -286,7 +290,8 @@ def grants(env):
     """The observer has exactly the listed functions, no table, no sequence and no role. Each other function and each write is really refused."""
     able = {name for name, in env.q(f"SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE {OURS} "
                                     f"AND has_schema_privilege('{OBSERVER}',n.oid,'USAGE') AND has_function_privilege('{OBSERVER}',p.oid,'EXECUTE')")}
-    check(able == GRANTED, f"too many {able - GRANTED}, missing {GRANTED - able}")
+    due = GRANTED | (GRANTED_M12 if env.q("SELECT to_regclass('beta.app_action') IS NOT NULL")[0][0] else set())
+    check(able == due, f"too many {able - due}, missing {due - able}")
     check(env.q(f"SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE {OURS} AND CASE c.relkind WHEN 'S' THEN "
                 f"has_sequence_privilege('{OBSERVER}',c.oid,'USAGE,SELECT,UPDATE') WHEN 'r' THEN has_any_column_privilege('{OBSERVER}',c.oid,'SELECT,INSERT,UPDATE') "
                 f"OR has_table_privilege('{OBSERVER}',c.oid,'DELETE,TRUNCATE,REFERENCES,TRIGGER') WHEN 'v' THEN has_table_privilege('{OBSERVER}',c.oid,'SELECT') END") == [], "a table")
@@ -295,7 +300,7 @@ def grants(env):
                 "FROM pg_roles r WHERE r.rolname=%s", (OBSERVER,)) == [(False, False, False, False, False, 0)], "role")
     others = env.q("SELECT p.oid::regprocedure::text,format('%I.%I',n.nspname,p.proname),ARRAY(SELECT format_type(t,NULL) FROM unnest(p.proargtypes) WITH ORDINALITY a(t,i) "
                    "ORDER BY i) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('beta','adhyayan') AND p.prokind='f' AND NOT p.proisstrict")
-    others = [row for row in others if row[0] not in GRANTED]
+    others = [row for row in others if row[0] not in due]
     names = {row[1].split(".")[1] for row in others}
     never = {"looked", "off_answer", "take_trouble", "acquire", "ui_reply", "ui_finish", "reserve_daily_notice", "start_daily_notice", "reserve_reflection",
              "draw_card", "turn_card", "start_quiz", "record_usage", "press_reminder", "answer_reflection", "pay_bill", "record_routine", "save_bill", "ui_change_draft_v2"}

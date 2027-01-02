@@ -374,7 +374,7 @@ def main(argv=None):
         parser.error("--off knows bot, database and api; 8787 is the port of the personal service")
     from tools.l2test.runner import Env
     args.file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    env, door = Env(m11=True), socket.socket()
+    env, door = Env(m12=True), socket.socket()
     door.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sweeper(env, args.port)

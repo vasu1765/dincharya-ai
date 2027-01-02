@@ -16,8 +16,8 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1] / "android-tools"
 sys.path.insert(0, str(TOOLS))
 try:
-    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window = (
-        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window"))
+    winrun, preflight, build, install, screenshot, logs, e2e, gallery, pictures, start_window, ring = (
+        importlib.import_module(n) for n in ("winrun", "preflight", "build", "install", "screenshot", "logs", "e2e", "gallery", "pictures", "start_window", "ring"))
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -46,7 +46,7 @@ class Base(unittest.TestCase):
 class AppId(Base):
     def test_every_script_refuses_another_app_before_it_calls_windows(self):
         self.patch(winrun, "run_bounded", mock.Mock(side_effect=AssertionError("Windows was called")))
-        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (start_window, []), (e2e, ["--backend", "x"])):
+        for module, args in ((build, ["apk"]), (install, []), (screenshot, []), (logs, []), (gallery, []), (pictures, []), (start_window, []), (ring, []), (e2e, ["--backend", "x"])):
             for other in ("app.dincharya", winrun.PERSONAL, winrun.TEST_APP, "app.dincharya.test ", "com.example", ""):
                 with self.subTest(module=module.__name__, other=other):
                     code, out = quiet(module.main, [*args, "--app-id", other])

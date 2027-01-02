@@ -100,9 +100,17 @@ def m11_files():
     return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m11", "MANIFEST.sha256", ("e0049_00_reader.sql",))]
 
 
+def m12_files():
+    """The M12 migrations in the order of their manifest, applied after M11."""
+    from tools.uat.isolated.environment import pinned_files
+    names = tuple(line.split("  ", 1)[1] for line in (REPO / "database/experimental/m12/MANIFEST.sha256").read_text().splitlines())
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m12", "MANIFEST.sha256", names)]
+
+
 class Postgres:
-    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, m10=False, r1=False, m11=False):
-        self.m11 = m11
+    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, m10=False, r1=False, m11=False, m12=False):
+        self.m12 = m12
+        self.m11 = m11 = m11 or m12
         self.r1 = r1 or m11
         self.m10 = m10 or self.r1
         self.m9 = m9 or self.m10
@@ -174,7 +182,8 @@ class Postgres:
         return (migration_files() + (learning_files() if self.learning else []) + (m4_files() if self.m4 else [])
                 + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else [])
                 + (m8_files() if self.m8 else []) + (m9_files() if self.m9 else [])
-                + (m10_files() if self.m10 else []) + (r1_files() if self.r1 else []) + (m11_files() if self.m11 else []))
+                + (m10_files() if self.m10 else []) + (r1_files() if self.r1 else []) + (m11_files() if self.m11 else [])
+                + (m12_files() if self.m12 else []))
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

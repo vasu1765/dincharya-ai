@@ -99,5 +99,30 @@ class LongRun(unittest.TestCase):
         self.assertEqual([call.args for call in lab.phone().adb.call_args_list], [("reverse", "tcp:8788", "tcp:8788"), ("reverse", "--remove", "tcp:8788")])
 
 
+class UndoneTest(unittest.TestCase):
+    """A phone that leaves adb in the middle of a case must come back to its own state by itself."""
+
+    class Lab:
+        def __init__(self, waiting):
+            self.waiting, self.sent = waiting, []
+
+        def background(self, script):
+            self.sent.append(script)
+
+        def shell(self, *_, **__):
+            return self.waiting
+
+    def test_the_undo_waits_on_the_phone_before_the_change(self):
+        lab = self.Lab("123\n")
+        longrun.undone(lab, "change", 5, "undo")
+        self.assertEqual(["sleep 5; undo", "change"], lab.sent)
+
+    def test_without_a_waiting_undo_nothing_is_changed(self):
+        lab = self.Lab("")
+        with self.assertRaises(longrun.winrun.Refused):
+            longrun.undone(lab, "change", 5, "undo")
+        self.assertNotIn("change", lab.sent)
+
+
 if __name__ == "__main__":
     unittest.main()

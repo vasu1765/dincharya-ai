@@ -69,7 +69,7 @@ def database(settings=ON, **calls):
                   ui_rule_page_v2=lambda page: RULES[6 * page - 6:6 * page], ui_paused_conflict_rules=lambda page: [(uid(9), 2, "Swimming")] if page == 1 else [],
                   ui_gregorian_spec=lambda rule: [(SPECS.get(rule),)], yesterday=[("Yoga", utc("2027-02-08T07:30+05:30"), ["sent"]), ("Walk", utc("2027-02-08T17:30+05:30"), ["sent"]),
                                                                              ("Water the plants", utc("2027-02-08T19:00+05:30"), [])],
-                  health=[(True, True, True, 0, 1, 0, 0)], recent_trouble=[], unconfirmed_daily_notices=[(0,)], ui_projection_conflicts=[(0,)])
+                  to_regprocedure=[(False,)], health=[(True, True, True, 0, 1, 0, 0)], recent_trouble=[], unconfirmed_daily_notices=[(0,)], ui_projection_conflicts=[(0,)])
     return reader.Reader(Rows(**{**values, **calls}), 101, 102)
 
 
@@ -253,6 +253,14 @@ class Answers(unittest.TestCase):
         self.same("settings", views.settings(database(SETTINGS), NOW))
         self.same("settings.defaults", views.settings(database({}, reflection_status=[(None, [], 0, 0)]), NOW))
         self.assertEqual(views.settings(database({"reminder_offsets": []}), NOW)["reminders_before"], [])
+
+    def test_schedules_carry_the_fields_of_the_form(self):
+        """From e0050 on: `repeat` as the app sends it, and everything about a paused one."""
+        facts = dict(id=str(uid(9)), revision=2, state="paused", title="Swimming", frequency="weekly", starts="2027-02-02", time="18:30", offsets=[15], duration=45, gregorian=None,
+                     is_lunar=False, lunar=None)
+        found, = views.schedules(database(to_regprocedure=[(True,)], app_rules=lambda rule: [(facts,)]), NOW, "paused")["schedules"]
+        self.assertEqual(found, dict(id=str(uid(9)), revision=2, title="Swimming", state="paused", kind="weekly", repeat_text="Every Tuesday at 6:30 PM", first_day="2027-02-02", time="18:30",
+                                     duration_minutes=45, reminders_before=[15], next=None, repeat={"kind": "weekly", "weekdays": [2], "from": "2027-02-02"}))
 
     def test_health(self):
         facts = dict(maintenance=utc("2027-02-09T03:31+05:30"), check=utc("2027-02-07T03:40+05:30"), passed=utc("2027-02-07T03:40+05:30"),
