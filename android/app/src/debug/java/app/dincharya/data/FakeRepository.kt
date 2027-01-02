@@ -130,6 +130,7 @@ class FakePhoneChoices(
 /** A connection without a laptop. [problem] is the result of the test. */
 class FakeConnections(hasToken: Boolean = true, private val problem: Problem? = null) : Connections {
     override val state = MutableStateFlow<ConnectionState?>(ConnectionState(USUAL_ADDRESS, hasToken))
+    override val link = MutableStateFlow(Link(if (hasToken) LinkState.Connected else LinkState.NotSet))
     override val lastSaved = MutableStateFlow(if (hasToken) exampleHealth.asOf else null)
 
     private val exampleHealth get() = apiJson.decodeFromString(Answer.serializer(Health.serializer()), example("health"))

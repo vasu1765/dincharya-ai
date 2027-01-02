@@ -1,4 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- For the personal app; src/lab/AndroidManifest.xml has the same and more. What is not about plain HTTP moves into the main manifest with the release app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/debug_network" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application android:networkSecurityConfig="@xml/debug_network">
+        <!-- The camera of the phone opens it with the link of `personal-api.py pair`. It asks before it changes anything. -->
+        <activity
+            android:name="app.dincharya.ui.settings.PairActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|density"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${pairing}" android:host="connect" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>
