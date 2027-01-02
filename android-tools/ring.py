@@ -257,7 +257,7 @@ def run(lab, case, laptop=None):
     lab.shell("input keyevent KEYCODE_HOME")
     # Doze can end wireless debugging, so the phone itself must end Doze.
     lab.watch(due, due + timedelta(seconds=after), 20 if case == "doze" else 4,
-              ("dumpsys deviceidle unforce; " if case == "doze" else "") + "input keyevent WAKEUP" if case != "background" else ":")
+              ("dumpsys deviceidle unforce; dumpsys deviceidle motion; " if case == "doze" else "") + "input keyevent WAKEUP" if case != "background" else ":")
     if case != "background":
         lab.shell("input keyevent KEYCODE_SLEEP")
         time.sleep(3)
@@ -333,7 +333,7 @@ def main(argv=None):
                 results.append(run(lab, case, laptop))
             finally:
                 if case == "doze":
-                    lab.shell("dumpsys deviceidle unforce", check=False)
+                    lab.shell("dumpsys deviceidle unforce; dumpsys deviceidle motion", check=False)        # a locked phone would stay in Doze without motion
                 if case != "background":
                     lab.shell("input keyevent WAKEUP", check=False)
         return 0 if all(results) else 1
