@@ -374,6 +374,23 @@ BEGIN
    edit_ticket,draft.title,draft.starts,draft.at_time,draft.duration_minutes;
 END $$;
 
+-- The restore check: a change that was taken back has its decision, and no effect any more.
+DO $$
+DECLARE body text:=pg_get_functiondef('e0035_restore.gregorian_exception_violations(name)'::regprocedure); old text; new text;
+BEGIN
+ FOREACH old IN ARRAY ARRAY['OR e.original IS DISTINCT FROM coalesce(parent.original,source.id)','OR (e.operation IS NOT NULL)<>coalesce(',
+   'RETURN QUERY EXECUTE replace(statement,''@S@'',quote_ident(arch));'] LOOP
+   IF length(body)-length(replace(body,old,''))<>length(old) THEN RAISE EXCEPTION 'unexpected gregorian_exception_violations'; END IF;
+   new:=CASE left(old,6) WHEN 'OR e.o' THEN 'OR NOT @UNDONE@ AND e.original IS DISTINCT FROM coalesce(parent.original,source.id)'
+                         WHEN 'OR (e.' THEN 'OR @UNDONE@ AND e.operation IS NOT NULL OR (e.operation IS NOT NULL OR @UNDONE@)<>coalesce('
+                         ELSE 'statement:=replace(statement,''@UNDONE@'',CASE WHEN e0034_restore.has_rel(arch,''date_restore'')
+   THEN ''EXISTS(SELECT FROM @S@.date_restore r WHERE r.edit=e.proposal AND r.operation IS NOT NULL)'' ELSE ''false'' END);
+ '||old END;
+   body:=replace(body,old,new);
+ END LOOP;
+ EXECUTE body;
+END $$;
+
 -- What went to the app says nothing about Telegram. beta.take_trouble follows in e0051.
 DO $$
 DECLARE target text; old text; body text;

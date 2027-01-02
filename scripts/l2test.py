@@ -35,6 +35,8 @@ def main(argv=None):
         from tools.l2test import api, api_http, arogya, cards, chintan, companion, history, language, lunar, reliability, routine_steps, study, ux, vittiya
         suite = {"study": study, "ux": ux, "language": language, "lunar": lunar, "companion": companion, "reliability": reliability, "arogya": arogya, "vittiya": vittiya, "chintan": chintan,
                  "cards": cards, "history": history, "steps": routine_steps, "api": api, "api-http": api_http}.get(args.suite) or import_module(f"tools.l2test.{args.suite}")
+        for case, options, precheck in getattr(suite, "OWN_DATABASE", ()):        # a case that needs another one
+            ENV_OPTIONS[case], PRECHECKS[case] = options, precheck
         suite = suite.CASES
         if args.mode == "live":
             p.error(f"the {args.suite} suite runs offline only")
@@ -65,8 +67,9 @@ def run_cases(cases, args, live=None, api_factory=None):
             print(f"NOT-RUN {case[0]}: {reason}", flush=True)
         else:
             runnable.append(case)
-    shared = [c for c in runnable if c[0] not in ISOLATED]
-    groups = ([shared] if shared else []) + [[c] for c in runnable if c[0] in ISOLATED]
+    alone = {*ISOLATED, *ENV_OPTIONS}
+    shared = [c for c in runnable if c[0] not in alone]
+    groups = ([shared] if shared else []) + [[c] for c in runnable if c[0] in alone]
     for group in groups:
         results += run_group(group, args, live=live, api_factory=api_factory)
     passed = sum(r[1] == "PASS" for r in results)

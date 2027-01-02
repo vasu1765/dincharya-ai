@@ -1,5 +1,7 @@
 """Changes from the app without a database: the forms and back, the request, and the one write of the service (docs/engineering/m12/WRITES.md)."""
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import runpy
 import unittest
 from uuid import UUID, uuid4
 
@@ -106,6 +108,15 @@ class RequestTests(unittest.TestCase):
         for handed, error in (("off", acting.BotOff), ("mismatch", acting.Mismatch)):
             with self.assertRaises(error):
                 acting.submit(Source(handed, waiting), action, "schedule.pause", {}, 60)
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_the_release_carries_every_kind(self):
+        """They are found in the folder, so no import names them."""
+        root = Path(__file__).resolve().parents[1]
+        text, _ = runpy.run_path(str(root / "scripts/regenerate-release-manifest.py"))["render"]()
+        listed = {line.split("  ", 1)[1] for line in text.splitlines()}
+        self.assertLessEqual({f"dincharya/actions/{path.name}" for path in (root / "dincharya/actions").glob("*.py")}, listed)
 
 
 class InboxTests(unittest.TestCase):
