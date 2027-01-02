@@ -132,6 +132,39 @@ class InboxTests(unittest.TestCase):
         with self.assertRaises(Refused):
             actions.Inbox.carry_out(None, do, {}, False)
 
+    def serve(self, kind, *, attempts=1, late=False):
+        """One request through Inbox.serve. Returns (result, refusal) as stored."""
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        stored, rows = [], [(RULE, "a.kind", {}, 2**62, attempts, late)]
+
+        class Conn:
+            def execute(self, sql, args=()):
+                if "app_done" in sql:
+                    stored.append(tuple(value and value.obj for value in args[3:]))
+                return SimpleNamespace(fetchone=lambda: rows.pop() if "app_take" in sql and rows else None)
+        review = SimpleNamespace(conn=Conn(), owner=101, bot=102)
+        with patch.object(actions, "kinds", lambda: {"a.kind": kind}), patch.object(actions, "log"):
+            actions.Inbox(review, lambda: NOW).serve()
+        return stored[0] if stored else None
+
+    def test_review_an_interrupted_sentence_is_not_called_not_executed(self):
+        """Review M12: attempt 2 means that the bot ended while it ran. "Nothing was changed" may then be false."""
+        from dincharya.actions import changes
+        for kind in ("text.send", "choice"):
+            with self.subTest(kind):
+                _, refusal = self.serve(changes.KINDS[kind], attempts=2, late=True)
+                self.assertNotEqual(refusal["code"], "not_executed")
+
+    def test_review_one_database_error_does_not_lose_a_done_of_the_phone(self):
+        """Review M12: a receipt has seven days and three attempts. One timeout must not be its final answer: the phone then drops it."""
+        from dincharya.actions import notify
+
+        def timeout(do, fields):
+            raise TimeoutError("lock timeout")
+        stored = self.serve(notify.KINDS["reminder.done"]._replace(run=timeout))
+        self.assertIsNone(stored, f"refused for good: {stored}")
+
 
 if __name__ == "__main__":
     unittest.main()
