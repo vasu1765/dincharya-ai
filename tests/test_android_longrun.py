@@ -127,6 +127,13 @@ class UndoneTest(unittest.TestCase):
             longrun.undone(lab, "change", 5, "undo")
         self.assertNotIn("change", lab.sent)
 
+    def test_doze_ends_also_on_a_locked_phone_that_lies_still(self):
+        lab = self.Lab("false")
+        lab.phone = mock.Mock()
+        with mock.patch.object(longrun.time, "sleep"):
+            longrun.doze(lab, None)
+        self.assertIn("; dumpsys deviceidle unforce; dumpsys deviceidle motion; dumpsys battery reset; ", lab.sent[0])
+
 
 if __name__ == "__main__":
     unittest.main()
