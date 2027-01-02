@@ -80,7 +80,7 @@ internal val ChangeState.hasCheck get() = preview != null || saved != null || sa
 internal fun CheckPage(change: Change, hide: Boolean, today: LocalDate, after: After, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Column(Modifier.fillMaxSize()) {
-        PartTopBar(stringResource(R.string.check), onBack = onBack)
+        PartTopBar(stringResource(R.string.check) + " · IST", onBack = onBack)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             CheckBlock(change, hide, today, after, Modifier.padding(horizontal = 16.dp))
         }
@@ -113,7 +113,7 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
     if (!told || facts && !new.endless && new.dates.size != 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
     if (shown.overlaps.isNotEmpty()) {
         AppText(
-            stringResource(R.string.overlaps_title), space.padding(top = 10.dp, bottom = 2.dp).semantics { heading() },
+            stringResource(R.string.overlaps_title) + " (" + shown.overlaps.size + ")", space.padding(top = 10.dp, bottom = 2.dp).semantics { heading() },
             MaterialTheme.typography.titleMedium, MaterialTheme.colorScheme.error,
         )
         for (one in shown.overlaps) AppText(overlap(one, hide, today), space.padding(vertical = 2.dp))
@@ -151,7 +151,7 @@ private fun Happens(shown: Preview, old: Version?, new: Version?, today: LocalDa
             }), space)
         }
         "skip", "move", "restore" -> {
-            fun at(one: OffsetDateTime) = one.inIndia().let { "${words.shortDate(it.toLocalDate(), today)}, ${words.time(it)}" }     // with its day, also today
+            fun at(one: OffsetDateTime) = one.inIndia().let { "${words.longDay(it.toLocalDate())}, ${words.time(it)}" }     // with its day, also today
             val from = at(old?.starts ?: return false)
             val to = new?.starts?.let(::at)
             if (shown.operation != "skip" && to == null) return false
@@ -211,7 +211,7 @@ private fun overlap(one: Overlap, hide: Boolean, today: LocalDate): String {
     val words = words()
     val from = one.starts.inIndia()
     val time = one.ends?.let { stringResource(R.string.from_to, words.time(from), words.time(it.inIndia())) } ?: words.time(from)
-    return "${words.shortDate(from.toLocalDate(), today)}, $time, ${one.title.hidingAmounts(hide)}"
+    return "${words.longDay(from.toLocalDate())}, $time, ${one.title.hidingAmounts(hide)}"
 }
 
 /** A link whose words begin where the text above it begins. */

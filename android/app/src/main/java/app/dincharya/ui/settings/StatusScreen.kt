@@ -47,9 +47,9 @@ fun StatusScreen(data: AppData, nav: Navigator) {
         Scrolling {
             SettingsGroup(stringResource(R.string.settings_bot).asOf(saved, today)) {
                 FactRow(stringResource(R.string.settings_state), health.bot.inWords().asOf(saved, today))
-                when (health.bot.telegram?.state) {
+                when (health.bot?.telegram?.state) {
                     TelegramState.Away -> R.string.telegram_away
-                    TelegramState.Refused -> if (health.bot.telegram?.code == 409) R.string.telegram_second else R.string.telegram_refused
+                    TelegramState.Refused -> if (health.bot?.telegram?.code == 409) R.string.telegram_second else R.string.telegram_refused
                     else -> null
                 }?.let { FactRow("Telegram", stringResource(it)) }
                 FactRow(

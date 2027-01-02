@@ -139,7 +139,7 @@ class ChangeScreensTest {
         form()
         field.performTextInput("Dentist\ntomorrow 4 pm"); press("Preview")     // pasted: the laptop takes one line
         laptop.sent.single().let { assertEquals("text.send", it.kind); it.same("""{"text":"Dentist tomorrow 4 pm"}""") }
-        says("No changes made yet"); says("4:00 PM to 4:30 PM"); says("Fri, 5 Mar"); says("You can answer until 12:25 PM")
+        says("No changes made yet"); says("4:00 PM to 4:30 PM"); says("5 March 2027"); says("You can answer until 12:25 PM")
         compose.onNodeWithText("Confirm").performScrollTo().performClick()
         says("It is saved."); says("Confirmed at 12:10 PM"); silent("No changes made yet"); silent("Don’t save"); assertEquals(1, reminders.refreshed)
         press("Open the schedule"); assertEquals(listOf("schedule/Dentist"), nav.replaced)
@@ -236,7 +236,7 @@ class ChangeScreensTest {
         val two = (1..2).joinToString(",", "[", "]") { """{"title":"Call $it","starts":"2027-03-05T16:1$it:00+05:30","ends":"2027-03-05T16:40:00+05:30","new_starts":"2027-03-05T16:00:00+05:30"}""" }
         laptop.next += done(preview("create", "Dentist", FakeCalls.DENTIST, overlaps = two))
         field.performTextInput("Dentist"); press("Preview")
-        says("At the same time"); says("Fri, 5 Mar, 4:11 PM to 4:40 PM, Call 1"); says("Call 2"); silent("Confirm")
+        says("At the same time (2)"); says("5 March 2027, 4:11 PM to 4:40 PM, Call 1"); says("Call 2"); silent("Confirm")
         far("Change the time").performClick(); field.assertTextContains("Dentist")
         laptop.next += done(preview("create", "Dentist", FakeCalls.DENTIST, overlaps = two)); press("Preview")
         far("Save anyway").performClick(); says("It is saved.")
