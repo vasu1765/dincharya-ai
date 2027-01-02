@@ -1,5 +1,16 @@
 # Development decisions
 
+<a id="d41"></a>
+## D41 — M11 accepted; M12 makes Android the daily interface (2 January 2027)
+
+The owner installed M11 `509531fd9a1d` (database step e0049, with R1) and accepts it: 9 of 9 checks. M1 to M11 are accepted.
+One limit was seen in use: the app goes offline after a few minutes. The cause is measured: wireless debugging reconnects without the app's route. M12 replaces that route.
+
+- Android becomes the main interface. Telegram stays as an optional second channel and is not needed to create schedules or change settings.
+- Order: a private connection without ADB, changes from the app with preview and confirmation, reminders on the phone without doubles. Plan: `docs/engineering/m12/PLAN.md` on `development/m12-integration-01`.
+- The owner decides on live installation, accounts and external services, network changes, money, and larger changes of scope. Everything else is decided in development, with invented data.
+- ChatGPT reviews design and screenshots through GitHub.
+
 <a id="d40"></a>
 ## D40 — M10 accepted; M11 Android foundation started (1 January 2027)
 

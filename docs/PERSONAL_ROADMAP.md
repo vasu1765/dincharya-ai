@@ -1,6 +1,6 @@
 # Personal roadmap
 
-**From 1 January 2027 ([D38](DECISIONS.md#d38)):** this page covers M2 to M10. From M11 on the [Android-first roadmap](engineering/ANDROID-FIRST-ROADMAP.md) holds. M11 is in development.
+**From 1 January 2027 ([D38](DECISIONS.md#d38)):** this page covers M2 to M10. From M11 on the [Android-first roadmap](engineering/ANDROID-FIRST-ROADMAP.md) holds. M11 is accepted (D41); M12 is in development.
 
 **Accepted 29 December 2026 ([D34](DECISIONS.md#d34--personal-roadmap-answers-29-december-2026)).** It replaces the milestone sequence of the [commercial roadmap](COMMERCIAL_MVP_ROADMAP.md) (D33), because the owner is and stays the
 only user (D26). Details: [open items of Dincharya and Adhyayan](engineering/PERSONAL-REQUIREMENTS-A.md), [Arogya, Atma-Chintan and Vittiya](engineering/PERSONAL-REQUIREMENTS-B.md).
