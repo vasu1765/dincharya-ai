@@ -32,7 +32,7 @@ class FakeCalls : Calls {
     private fun usual(action: Action) = when (action.kind) {
         "preview.confirm" -> done(SAVED)
         "preview.decline" -> done("""{"type":"declined"}""")
-        "text.send" -> done(preview("create", "Dentist", """{"title":"Dentist","repeat_text":"Fri, 5 Mar 2027","time":"16:00","duration_minutes":30,"reminders_before":[60],"first":"2027-03-05T16:00:00+05:30","endless":false}"""))
+        "text.send" -> done(preview("create", "Dentist", """{"title":"Dentist","repeat_text":"Fri, 5 Mar 2027","time":"16:00","duration_minutes":30,"reminders_before":[60],"first":"2027-03-05T16:00:00+05:30","dates":["2027-03-05T16:00:00+05:30"],"endless":false}"""))
         else -> done(preview(action.kind.substringAfter('.'), "Walk", null))
     }
 

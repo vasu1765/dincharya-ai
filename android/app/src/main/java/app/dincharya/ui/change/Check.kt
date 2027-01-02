@@ -2,10 +2,12 @@ package app.dincharya.ui.change
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -42,6 +45,7 @@ import app.dincharya.ui.calendar.reminders
 import app.dincharya.ui.components.AppText
 import app.dincharya.ui.components.FactRow
 import app.dincharya.ui.components.LinkRow
+import app.dincharya.ui.components.LinkWords
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.ProgressLine
 import app.dincharya.ui.components.SecondLine
@@ -101,7 +105,7 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
     val facts = new != null && shown.operation in setOf("create", "change")
     if (facts) Facts(shown.before?.version(), new, hide, today)
     // the bot's own text is always complete: without the lines above, and for an end that they do not show
-    if (!facts || !new.endless && new.dates.size != 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
+    if (!facts || !new.endless && new.dates.size > 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
     if (shown.overlaps.isNotEmpty()) {
         AppText(
             stringResource(R.string.overlaps_title), space.padding(top = 10.dp, bottom = 2.dp).semantics { heading() },
@@ -154,13 +158,13 @@ private fun Facts(old: Version?, new: Version, hide: Boolean, today: LocalDate) 
         FactRow(stringResource(name), if (before.isNullOrEmpty()) now else stringResource(R.string.was_before, now, before))
     }
     if (old != null) line(R.string.name_of_schedule) { it.title?.hidingAmounts(hide) }
-    line(R.string.pick_repeat) { it.repeatText }
+    val dates = new.dates.ifEmpty { listOfNotNull(new.first) }
+    if (old != null || new.endless || dates.size != 1) line(R.string.pick_repeat) { it.repeatText }   // once: the date says it
     line(R.string.pick_time) { one ->
         one.time?.let(LocalTime::parse)?.let { from ->
             one.durationMinutes?.let { stringResource(R.string.from_to, words.time(from), words.time(from.plusMinutes(it.toLong()))) } ?: words.time(from)
         }
     }
-    val dates = new.dates.ifEmpty { listOfNotNull(new.first) }
     if (dates.isNotEmpty()) FactRow(
         stringResource(if (dates.size == 1) R.string.pick_date else R.string.first_dates),
         dates.joinToString("; ") { words.shortDate(it.inIndia().toLocalDate(), today) },
@@ -186,6 +190,10 @@ private fun Saved(saved: Result.Saved, state: ChangeState, hide: Boolean, today:
     AppText(saved.text.hidingAmounts(hide), Modifier.padding(top = 6.dp))
     state.savedAt?.let { SecondLine(stringResource(R.string.confirmed_at, words().moment(it.inIndia(), today)), Modifier.padding(top = 6.dp, bottom = 8.dp)) }
     val id = saved.scheduleId
+    @Composable
+    fun LinkRow(text: String, onClick: () -> Unit) = Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+    ) { LinkWords(text) }
     if (id != null && saved.outcome != "cancelled") LinkRow(stringResource(R.string.open_schedule), { after.onSchedule(id) })
     after.onAnother?.let { LinkRow(stringResource(R.string.add_another), it) }
     after.onClose?.let { LinkRow(stringResource(R.string.close), it) }

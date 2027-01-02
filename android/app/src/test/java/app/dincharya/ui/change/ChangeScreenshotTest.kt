@@ -94,7 +94,7 @@ class ChangeScreenshotTest {
         form(language = Language.Hinglish, text = 2f); type("Dentist"); laptop.next += done(preview("create", "Dentist", null, overlaps = overlaps)); press("Check karein"); picture("check-200-narrow-hinglish")
     }
     @Test fun unknown() {
-        form(); type("Dentist tomorrow 4 pm"); press("Preview")
+        form(); type("Dentist tomorrow 4 pm"); press("Preview"); compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         laptop.next += List(50) { FakeCalls.unknown }
         press("Confirm"); compose.mainClock.advanceTimeBy(500); picture("unknown")

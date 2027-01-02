@@ -168,7 +168,7 @@ class SettingsTest : ScreenTest() {
     fun `a token is tested and saved, and never shown again`() {
         val connections = Recorded(FakeConnections(hasToken = false))
         show { ConnectionScreen(data(connections = connections), way) }
-        says("This phone is not connected to your laptop yet."); says("run the command “pair”")
+        says("This phone is not connected to your laptop yet."); says("1. On the laptop, run the command “pair”. It shows a picture.")
         press("Type address and token instead")
         fact("Token", "missing")
         silent("Forget the token")
@@ -204,7 +204,7 @@ class SettingsTest : ScreenTest() {
         val connections = FakeConnections()
         connections.link.value = Link(LinkState.LaptopAway, lastGood = exampleClock.now())
         show { ConnectionScreen(data(connections = connections), way) }
-        says("The laptop does not answer."); says("The phone tries again by itself."); fact("Last read", "7:05 AM")
+        says("The laptop does not answer. Is it on, and is Tailscale on at both ends?"); says("The phone tries again by itself."); fact("Last read", "7:05 AM")
     }
 
     @Test

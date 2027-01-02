@@ -100,7 +100,7 @@ internal fun MarkRow(text: String, on: Boolean, onChange: (Boolean) -> Unit) = R
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MarkChips(labels: List<String>, names: List<String>, chosen: (Int) -> Boolean, onChange: (Int) -> Unit) =
-    FlowRow(Modifier.fillMaxWidth().padding(16.dp, 4.dp), Arrangement.spacedBy(6.dp)) {
+    FlowRow(Modifier.fillMaxWidth().padding(16.dp, 4.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
         labels.forEachIndexed { index, label ->
             FilterChip(
                 chosen(index), { onChange(index) }, { AppText(label, Modifier.semantics { contentDescription = names[index] }) },
@@ -118,10 +118,10 @@ internal fun StepRow(text: String, value: Int, range: IntRange, onChange: (Int) 
     val less = stringResource(R.string.less)
     val more = stringResource(R.string.more)
     IconButton({ onChange(value - 1) }, Modifier.size(48.dp).semantics { contentDescription = "$less: $text" }, enabled = value > range.first) {
-        AppText("−", style = MaterialTheme.typography.headlineSmall)
+        AppIcon(R.drawable.remove)
     }
     IconButton({ onChange(value + 1) }, Modifier.size(48.dp).semantics { contentDescription = "$more: $text" }, enabled = value < range.last) {
-        AppText("+", style = MaterialTheme.typography.headlineSmall)
+        AppIcon(R.drawable.add)
     }
 }
 

@@ -235,7 +235,7 @@ class ChangeScreensTest {
         list("Move it"); compose.onNodeWithText("Move it", substring = true).performClick()
         says("Now Thu, 4 Mar, 5:30 PM")
         laptop.next += FakeCalls.refused("past", "That time is over.")
-        press("Preview"); says("That time is over."); says("5:30 PM")
+        press("Preview"); says("That time is over."); says("Now Thu, 4 Mar, 5:30 PM")
         laptop.sent.single().same("""{"schedule_id":"Walk","starts":"2027-03-04T17:30:00+05:30","to":"2027-03-04T17:30:00+05:30"}""")
         press("Preview"); says("Move Walk once"); press("Back to the form"); says("Now Thu, 4 Mar, 5:30 PM")
     }
