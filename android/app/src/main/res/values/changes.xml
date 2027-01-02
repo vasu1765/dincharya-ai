@@ -124,6 +124,7 @@
     <string name="t_new_preview">This is the new preview.</string>
     <string name="t_closed">This preview was closed already. Nothing more was saved.</string>
     <string name="t_gone">This schedule or date was changed or cancelled. Nothing was saved.</string>
+    <string name="t_needs_choice">Choose how the months are named and which months count, once for all lunar schedules: Settings, %1$s. Then press Preview again.</string>
     <string name="t_internal">The laptop reports an error. Look at the schedule before you try again.</string>
     <string name="this_date">This date: %1$s</string>
     <string name="all_dates">All dates</string>

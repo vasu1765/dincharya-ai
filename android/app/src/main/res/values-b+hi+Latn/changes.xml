@@ -124,6 +124,7 @@
     <string name="t_new_preview">Yeh naya preview hai.</string>
     <string name="t_closed">Yeh preview pehle hi band ho chuka tha. Aur kuch save nahi hua.</string>
     <string name="t_gone">Yeh schedule ya tareekh badal gayi ya cancel ho gayi. Kuch save nahi hua.</string>
+    <string name="t_needs_choice">Pehle ek baar sabhi lunar schedules ke liye chunein ki mahinon ke naam kaise hon aur kaun se mahine gine jaayein: Settings, %1$s. Phir “Check karein” dabayein.</string>
     <string name="t_internal">Laptop ne error bataya. Phir koshish se pehle schedule dekhein.</string>
     <string name="this_date">Yeh tareekh: %1$s</string>
     <string name="all_dates">Sabhi tareekhein</string>

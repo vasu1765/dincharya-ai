@@ -81,6 +81,7 @@ After Confirm the buttons give way to one line: "Dentist is saved. Confirmed at 
 | Changed meanwhile, in Telegram or here | "This was changed in the meantime. Nothing was saved." and the new check with today's values | Confirm the new one, or the form |
 | Confirmed or declined elsewhere | "It is saved already." or "This was declined." | Open the schedule |
 | Schedule is gone | "This schedule was changed or cancelled." | the list |
+| A lunar schedule, and Settings has no choice of the months | "Choose how the months are named and which months count, once for all lunar schedules: Settings, Lunar months." | The form waits under Today |
 | Error on the laptop | "The laptop reports an error. Look at the schedule before you try again." | Open the schedule |
 | App closed while an answer was awaited | On the next start the app asks for the answer and shows it in the same place. On Today it asks for a minute if the laptop does not know the change, then says "was not saved" | Close |
 

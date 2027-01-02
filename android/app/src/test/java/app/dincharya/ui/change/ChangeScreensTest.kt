@@ -414,6 +414,13 @@ class ChangeScreensTest {
     }
 
     @Test
+    fun `a lunar schedule without the choice of the months says where to choose`() {
+        laptop.next += FakeCalls.refused("needs_choice", "Choose how the lunar months are named: repeat.convention. Settings has no choice yet.")
+        form(); field.performTextInput("Puja"); press("Preview")
+        says("Settings, Lunar months. Then press Preview again. Your entries stay here."); silent("repeat.convention")
+    }
+
+    @Test
     fun `a skipped and a moved date can go back, on the page of the schedule`() {
         fun at(text: String) = OffsetDateTime.parse("2027-03-${text}:00+05:30")
         val base = changeable(march)

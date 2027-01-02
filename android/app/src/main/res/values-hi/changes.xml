@@ -124,6 +124,7 @@
     <string name="t_new_preview">यह नई जाँच है।</string>
     <string name="t_closed">यह जाँच पहले ही बंद हो चुकी थी। और कुछ सेव नहीं हुआ।</string>
     <string name="t_gone">यह शेड्यूल या तारीख़ बदल गई या रद्द हो गई। कुछ सेव नहीं हुआ।</string>
+    <string name="t_needs_choice">पहले एक बार सभी चंद्र शेड्यूल के लिए चुनें कि महीनों के नाम कैसे हों और कौन से महीने गिने जाएँ: सेटिंग, %1$s। फिर “जाँचें” दबाएँ।</string>
     <string name="t_internal">लैपटॉप ने त्रुटि बताई। फिर कोशिश से पहले शेड्यूल देखें।</string>
     <string name="this_date">यह तारीख़: %1$s</string>
     <string name="all_dates">सभी तारीख़ें</string>

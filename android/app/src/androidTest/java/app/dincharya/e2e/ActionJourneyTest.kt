@@ -99,6 +99,15 @@ class ActionJourneyTest : Journey() {
         press("11 · ")
         tap(R.string.done_choosing)
         tap(R.string.preview)
+        see(word(R.string.t_needs_choice, word(R.string.settings_lunar)))          // nothing chosen yet on this laptop
+        first(R.string.settings)
+        press(word(R.string.settings_lunar))
+        choose(word(R.string.settings_purnimanta))
+        choose(word(R.string.inter_ordinary))
+        tap(R.string.preview)
+        confirm()
+        place(R.string.today)                                            // the form stands there as it was
+        tap(R.string.preview)
         see(word(R.string.not_saved_yet), name, word(R.string.first_dates), "3:20 AM")
         confirm()
         proves("saved $name", "active", "03:20", "android")
@@ -126,16 +135,12 @@ class ActionJourneyTest : Journey() {
         val (first, second) = named("Harp") to named("Oboe")
         made("$first every day at 3:30 PM for 5 minutes; none")
         tap(R.string.add)
-        write(second)
-        time(3, 32, "PM")
-        tap(R.string.pick_repeat)
-        tap(R.string.repeat_daily)
-        tap(R.string.done_choosing)
+        write("$second on ${today.plusDays(9)} at 3:32 PM for 5 minutes; none")
         tap(R.string.preview)
         see(word(R.string.overlaps_title), first)
         tap(R.string.save_anyway)
         see(word(R.string.saved_plain))
-        proves("saved $second", "active daily 15:32")
+        proves("saved $second", "active once 15:32")
         for (name in listOf(first, second)) backend("confirm Cancel $name")      // others look at these hours too
     }
 

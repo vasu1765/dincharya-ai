@@ -24,7 +24,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** Why there is no result, or another one than expected. */
-enum class Trouble { Offline, ServiceAway, NotConnected, BotOff, NotRun, Expired, Changed, Closed, Gone, Internal, Refused }
+enum class Trouble { Offline, ServiceAway, NotConnected, BotOff, NotRun, Expired, Changed, Closed, Gone, NeedsChoice, Internal, Refused }
 
 enum class Work {
     Idle,
@@ -191,6 +191,7 @@ class Change(
             "changed" -> Trouble.Changed
             "superseded", "declined" -> Trouble.Closed
             "not_found" -> Trouble.Gone
+            "needs_choice" -> Trouble.NeedsChoice
             "internal", "mismatch" -> Trouble.Internal
             else -> Trouble.Refused
         }
