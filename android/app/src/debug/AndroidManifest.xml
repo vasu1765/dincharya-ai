@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- For the personal and the lab app. What is not about plain HTTP moves into the main manifest with the release app. -->
+<!-- For the personal app; src/lab/AndroidManifest.xml has the same and more. What is not about plain HTTP moves into the main manifest with the release app. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:networkSecurityConfig="@xml/debug_network">
