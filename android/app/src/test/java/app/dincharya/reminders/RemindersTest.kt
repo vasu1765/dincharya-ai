@@ -61,9 +61,14 @@ private class FakeLaptop : Calls {
     var slow = 0L
     var outcome = "stored"
     var state = ActionState.Done
+    var silent = false                                               // review: only the reading is lost
+    var unarmed = false                                              // review: only the confirmation of the alarms is lost
+    var cut: Problem? = null                                         // review: for example after "Forget the token"
     val got = mutableListOf<Action>()
     val kinds get() = got.map { it.kind.removePrefix("reminder.") }
     override suspend fun <T> get(path: String, kind: KSerializer<T>, limitMillis: Long): Loaded<T> {
+        cut?.let { return Loaded(problem = it) }
+        if (silent) return Loaded(problem = Problem.NotReachable)
         delay(if (away) limitMillis else slow)
         @Suppress("UNCHECKED_CAST")
         return if (away) Loaded(problem = Problem.NotReachable) else Loaded(feed as T)
@@ -71,7 +76,8 @@ private class FakeLaptop : Calls {
     override suspend fun send(action: Action, limitMillis: Long) = perform(action, limitMillis)
     override suspend fun look(id: String, limitMillis: Long): Sent = error("not used")
     override suspend fun perform(action: Action, patienceMillis: Long): Sent {
-        if (away) return Sent.NotSent(Problem.NotReachable)
+        cut?.let { return Sent.NotSent(it) }
+        if (away || unarmed && action.kind == "reminder.armed") return Sent.NotSent(Problem.NotReachable)
         got += action
         if (action.kind == "reminder.armed") feed = feed.copy(armed = action.fields.getValue("reminders").jsonArray.size)
         return Sent.Answered(ActionAnswer(action.id, action.kind, state, result = buildJsonObject { put("outcome", outcome) },
@@ -319,5 +325,37 @@ class RemindersTest {
         laptop.feed = laptop.feed.copy(armed = 0)
         reminders.refresh()
         assertEquals(listOf("channel", "armed", "armed"), laptop.kinds)
+    }
+
+    // -- independent review --------------------------------------------------------------------------------------------
+
+    @Test
+    fun `Telegram only ends the alarms also when the next look is lost`() = phone { reminders ->
+        laptop.silent = true
+        assertTrue(reminders.choose(Channel.Telegram) is Sent.Answered)
+        assertEquals(Channel.Telegram, reminders.state.value.channel)
+        assertEquals(emptySet<String>(), device.alarms.keys.toSet())
+        until("07:15")
+        reminders.ring()
+        assertEquals(emptyList<String>(), device.rang)
+    }
+
+    @Test
+    fun `after the token is forgotten no titles stay and nothing rings for days`() = phone { reminders ->
+        laptop.cut = Problem.NotConnected
+        reminders.refresh(always = true)
+        until("07:15")
+        reminders.ring()
+        assertEquals(emptyList<String>(), device.rang)
+        assertTrue(device.saved!!.reminders.isEmpty())
+    }
+
+    @Test
+    fun `a confirmation that is open is asked for again by the job`() = phone { reminders ->
+        laptop.feed = laptop.feed.copy(reminders = listOf(reminder("3", "09:00")))
+        laptop.unarmed = true
+        val finished = reminders.refresh()                               // ReminderJob: jobFinished(params, wantsReschedule = !finished)
+        assertEquals("something is still to be said", true, device.jobs.second)
+        assertFalse("the job calls itself finished, and plan() leaves the running one as it is", finished)
     }
 }
