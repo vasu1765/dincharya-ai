@@ -192,6 +192,10 @@
     <string name="alarm_sign">The alarm sign at the top of the screen is normal: a reminder is set.</string>
     <string name="stays_telegram">The morning message and the reflection question stay in Telegram for now.</string>
     <string name="may_not_ring">This phone may not ring. Telegram sends the reminders.</string>
+    <string name="phone_stopped">Reminders do not ring on this phone until the laptop answers again. While the bot runs on the laptop, Telegram sends them.</string>
+    <string name="reminder_plain">a reminder</string>
+    <string name="forget_unsent">The laptop does not have %1$d× Done or Later from this phone yet. That is lost.</string>
+    <string name="forgetting">Telling the laptop, then removing the token</string>
     <string name="missing_other">Another phone rings. Choose again to use this one.</string>
     <string name="missing_permission">Notifications are not allowed</string>
     <string name="missing_channel">The reminder notifications are switched off</string>

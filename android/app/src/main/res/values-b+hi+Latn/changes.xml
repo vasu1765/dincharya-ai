@@ -192,6 +192,10 @@
     <string name="alarm_sign">Screen ke upar alarm ka nishaan normal hai: reminder laga hai.</string>
     <string name="stays_telegram">Subah ka message aur chintan ka sawaal abhi Telegram mein hi aate hain.</string>
     <string name="may_not_ring">Ho sakta hai yeh phone na baje. Telegram reminders bhejta hai.</string>
+    <string name="phone_stopped">Jab tak laptop phir jawab nahi deta, is phone par reminders nahi bajte. Laptop par bot chalta rahe, to Telegram unhein bhejta hai.</string>
+    <string name="reminder_plain">ek reminder</string>
+    <string name="forget_unsent">Is phone se %1$d baar Done ya Later abhi laptop tak nahi pahuncha. Woh kho jayega.</string>
+    <string name="forgetting">Laptop ko bata rahe hain, phir token hatega</string>
     <string name="missing_other">Doosra phone bajta hai. Iske liye phir chunein.</string>
     <string name="missing_permission">Notifications ki permission nahi hai</string>
     <string name="missing_channel">Reminder ke notifications band hain</string>

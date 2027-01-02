@@ -50,7 +50,8 @@ internal fun ChangeNotices(data: AppData, hide: Boolean, today: LocalDate, nav: 
     Column {
         for (one in unfinished) key(one.id) { UnfinishedLine(changes, one, hide) { data.repository.refresh() } }
         for (one in reminders.unsent) NoticeLine(stringResource(R.string.unsent_today, one.inWords(hide, today)), open)
-        if (reminders.channel != null && reminders.channel != Channel.Telegram && reminders.missing.isNotEmpty()) NoticeLine(stringResource(R.string.may_not_ring), open)
+        if (reminders.stopped) NoticeLine(stringResource(R.string.phone_stopped), open)
+        else if (reminders.channel != null && reminders.channel != Channel.Telegram && reminders.missing.isNotEmpty()) NoticeLine(stringResource(R.string.may_not_ring), open)
     }
 }
 

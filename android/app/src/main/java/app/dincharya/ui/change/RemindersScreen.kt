@@ -68,8 +68,9 @@ fun RemindersScreen(data: AppData, nav: Navigator) {
             SectionTitle(stringResource(R.string.reminders_where))
             Channels(reminders, state.channel)
             SectionTitle(stringResource(R.string.this_phone))
-            for (missing in state.missing) MissingRow(reminders, missing)
-            if (state.channel != null && state.channel != Channel.Telegram) {
+            if (state.stopped) AppText(stringResource(R.string.phone_stopped), Modifier.padding(16.dp, 8.dp))
+            for (missing in state.missing) if (!state.stopped || missing != Missing.NotConfirmed) MissingRow(reminders, missing)
+            if (!state.stopped && state.channel != null && state.channel != Channel.Telegram) {
                 state.nextAt?.let { at ->
                     val time = words.moment(at.inIndia(), today)
                     FactRow(stringResource(R.string.next_reminder), state.nextTitle?.let { "$time · ${it.hidingAmounts(hide)}" } ?: time)
@@ -89,7 +90,7 @@ fun RemindersScreen(data: AppData, nav: Navigator) {
 
 @Composable
 internal fun Unsent.inWords(hide: Boolean, today: LocalDate) =
-    stringResource(if (done) R.string.unsent_done else R.string.unsent_later, title.hidingAmounts(hide), words().moment(at.inIndia(), today))
+    stringResource(if (done) R.string.unsent_done else R.string.unsent_later, title.ifBlank { stringResource(R.string.reminder_plain) }.hidingAmounts(hide), words().moment(at.inIndia(), today))
 
 /** Counts at once. Then Android asks; after a refusal Telegram goes on alone, and the page says what is missing. */
 @Composable

@@ -192,6 +192,10 @@
     <string name="alarm_sign">स्क्रीन के ऊपर अलार्म का निशान सामान्य है: रिमाइंडर लगा है।</string>
     <string name="stays_telegram">सुबह का संदेश और चिंतन का सवाल अभी Telegram में ही आते हैं।</string>
     <string name="may_not_ring">हो सकता है यह फ़ोन न बजे। Telegram रिमाइंडर भेजता है।</string>
+    <string name="phone_stopped">जब तक लैपटॉप फिर जवाब नहीं देता, इस फ़ोन पर रिमाइंडर नहीं बजते। लैपटॉप पर बॉट चलता रहे, तो Telegram उन्हें भेजता है।</string>
+    <string name="reminder_plain">एक रिमाइंडर</string>
+    <string name="forget_unsent">इस फ़ोन से %1$d बार “हो गया” या “बाद में” अभी लैपटॉप तक नहीं पहुँचा। वह खो जाएगा।</string>
+    <string name="forgetting">लैपटॉप को बता रहे हैं, फिर टोकन हटेगा</string>
     <string name="missing_other">दूसरा फ़ोन बजता है। इसके लिए फिर चुनें।</string>
     <string name="missing_permission">नोटिफ़िकेशन की अनुमति नहीं है</string>
     <string name="missing_channel">रिमाइंडर के नोटिफ़िकेशन बंद हैं</string>

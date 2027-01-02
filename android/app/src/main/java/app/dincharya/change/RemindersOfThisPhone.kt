@@ -29,11 +29,12 @@ class RemindersOfThisPhone(private val context: Context, private val reminders: 
 
 internal fun inWords(state: app.dincharya.reminders.RemindersState) = RemindersState(
     // before the laptop was asked, the phone only assumes Telegram
-    channel = state.checkedAt?.let { Channel.valueOf(state.channel.name) },
+    channel = Channel.valueOf(state.channel.name).takeIf { state.checkedAt != null || state.stopped },
     nextTitle = state.next?.reminder?.title,
     nextAt = state.next?.at,
     armed = state.armed,
     checkedAt = state.checkedAt,
     unsent = state.unsent.filter { it.what != What.Shown }.map { Unsent(it.what == What.Done, it.reminder.title, it.at) },
     missing = state.missing.map { Missing.valueOf(it.name) }.toSet(),
+    stopped = state.stopped,
 )

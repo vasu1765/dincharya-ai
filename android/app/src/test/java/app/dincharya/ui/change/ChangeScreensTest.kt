@@ -41,6 +41,9 @@ import app.dincharya.change.Unsent
 import app.dincharya.core.now
 import app.dincharya.data.Action
 import app.dincharya.data.AppData
+import app.dincharya.data.ChangedDate
+import app.dincharya.data.ChangedKind
+import app.dincharya.data.Connections
 import app.dincharya.data.Exchange
 import app.dincharya.data.FakeCalls
 import app.dincharya.data.FakeCalls.Companion.done
@@ -48,10 +51,12 @@ import app.dincharya.data.FakeCalls.Companion.preview
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
 import app.dincharya.data.Loaded
+import app.dincharya.data.Problem
 import app.dincharya.data.Reply
 import app.dincharya.data.ReplyKind
 import app.dincharya.data.Repository
 import app.dincharya.data.ScheduleKind
+import app.dincharya.data.Sent
 import app.dincharya.data.apiJson
 import app.dincharya.ui.Language
 import app.dincharya.ui.March
@@ -59,14 +64,17 @@ import app.dincharya.ui.Recorder
 import app.dincharya.ui.assertReadable
 import app.dincharya.ui.calendar.ScheduleScreen
 import app.dincharya.ui.dashboard.TodayScreen
+import app.dincharya.ui.settings.ConnectionScreen
 import app.dincharya.ui.show
 import app.dincharya.ui.theme.DincharyaTheme
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -355,6 +363,78 @@ class ChangeScreensTest {
         show { TodayScreen(data, nav) }
         says("Not sent yet: Later for Team call, 9:31 AM")
         compose.onNodeWithText("This phone may not ring.", substring = true).performClick(); assertEquals(listOf("settings/reminders"), nav.opened)
+    }
+
+    // -- after the review ------------------------------------------------------------------------------------------------
+
+    @Test
+    fun `a saved setting is still saved after the end of the app`() {
+        val handle = SavedStateHandle()
+        fun model() = SettingModel(handle, Changes(laptop, unfinished, reminders), data)
+        model().run { choose("usual_minutes", JsonPrimitive(30)); preview(4, "Usual length"); compose.waitForIdle(); change.confirm(); compose.waitForIdle() }
+        model().change.state.let { assertEquals("settings", it.saved!!.outcome); assertEquals(march.clock.now(), it.savedAt) }
+    }
+
+    @Test
+    fun `a service that does not run has its own sentence, before and after Confirm`() {
+        val away = Sent.Unknown(Problem.ServiceAway)
+        form(LocalDate.of(2027, 3, 9)); field.performTextInput("Dentist")
+        compose.onNodeWithText("Time").performScrollTo().performClick(); press("Done")
+        laptop.next += away
+        press("Preview"); says("its service for the app does not run. Nothing was saved. Your entries stay here.")
+        press("Preview"); laptop.next += listOf(away, away, away)
+        compose.onNodeWithText("Confirm").performScrollTo().performClick()
+        says("its service for the app does not run. The phone tries again by itself."); says("I don’t know yet whether this was saved."); silent("Nothing was saved")
+    }
+
+    @Test
+    fun `what the laptop says about the entries is shown, and pasted spaces become ordinary ones`() {
+        laptop.next += Sent.NotSent(Problem.Unexpected, "invalid_parameter", "text: a sign is not allowed")
+        form(); field.performTextInput("Dentist\u00a0tomorrow\t4 pm"); press("Preview")
+        laptop.sent.single().same("""{"text":"Dentist tomorrow 4 pm"}"""); says("text: a sign is not allowed"); silent("The laptop reports an error")
+    }
+
+    @Test
+    fun `a skipped and a moved date can go back, on the page of the schedule`() {
+        fun at(text: String) = OffsetDateTime.parse("2027-03-${text}:00+05:30")
+        val base = changeable(march)
+        val some = object : Repository by base {
+            override fun schedules() = base.schedules().map { all ->
+                all.copy(data = all.data!!.copy(schedules = all.data!!.schedules.map { if (it.title != "Walk") it else it.copy(changed = listOf(
+                    ChangedDate(ChangedKind.Skipped, at("06T17:30"), at("06T17:30")), ChangedDate(ChangedKind.Moved, at("09T17:30"), at("08T17:30")),
+                )) }))
+            }
+        }
+        show { ScheduleScreen(AppData(some, FakeConnections(), FakePhoneChoices(), march.clock, laptop), nav, "Walk", null) }
+        list("Bring back Mon, 8 Mar, 5:30 PM"); says("Now Tue, 9 Mar, 5:30 PM"); says("skipped")
+        compose.onNodeWithText("Bring back Sat, 6 Mar, 5:30 PM", substring = true).performClick()
+        laptop.sent.single().run { assertEquals("date.restore", kind); same("""{"schedule_id":"Walk","starts":"2027-03-06T17:30:00+05:30"}""") }
+    }
+
+    @Test
+    fun `a phone that was stopped says it on Today and on its page, and an entry without a title has a word`() {
+        reminders.state.value = RemindersState(
+            Channel.PhoneFirst, missing = setOf(Missing.NotConfirmed), stopped = true, unsent = listOf(Unsent(true, "", OffsetDateTime.parse("2027-03-04T09:31:00+05:30"))),
+        )
+        var today by mutableStateOf(true)
+        show { if (today) TodayScreen(data, nav) else RemindersScreen(data, nav) }
+        says("Reminders do not ring on this phone until the laptop answers again."); says("Done for a reminder, 9:31 AM"); silent("may not ring")
+        today = false
+        says("Reminders do not ring on this phone until the laptop answers again."); silent("has not confirmed the reminders")
+    }
+
+    @Test
+    fun `forgetting says what is lost, shows that it works and takes no second tap`() {
+        val gate = CompletableDeferred<Unit>()
+        var asked = 0
+        val slow = object : Connections by FakeConnections() { override suspend fun forgetToken() { asked++; gate.await() } }
+        reminders.state.value = RemindersState(Channel.PhoneFirst, unsent = listOf(Unsent(true, "Yoga", march.clock.now()), Unsent(false, "Walk", march.clock.now())))
+        show { ConnectionScreen(AppData(data.repository, slow, FakePhoneChoices(), march.clock, laptop), nav) }
+        compose.onNodeWithText("Forget the token", substring = true).performScrollTo().performClick()
+        says("The laptop does not have 2× Done or Later from this phone yet. That is lost.")
+        compose.onNodeWithText("Forget").performClick()
+        says("Telling the laptop, then removing the token"); silent("Forget the token"); assertEquals(1, asked)
+        gate.complete(Unit)
     }
 
     @Test

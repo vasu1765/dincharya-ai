@@ -32,6 +32,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dincharya.R
+import app.dincharya.change.changes
 import app.dincharya.data.AppData
 import app.dincharya.data.ConnectionState
 import app.dincharya.data.DatabaseState
@@ -52,7 +53,9 @@ import app.dincharya.ui.components.SectionTitle
 import app.dincharya.ui.components.rememberNow
 import app.dincharya.ui.components.words
 import app.dincharya.ui.inIndia
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Address and token. A saved token is never shown again; an empty field keeps it. */
 @Composable
@@ -99,8 +102,7 @@ private fun Steps() {
 private fun Typed(data: AppData, state: ConnectionState) {
     var open by rememberSaveable { mutableStateOf(false) }
     if (!open) LinkRow(stringResource(R.string.pair_typed), { open = true }, Modifier.padding(top = 8.dp)) else Entry(data, state)
-    val scope = rememberCoroutineScope()
-    if (state.hasToken) ForgetToken { scope.launch { data.connections.forgetToken() } }
+    if (state.hasToken) ForgetToken(data)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -170,12 +172,20 @@ private fun Field(
 )
 
 @Composable
-private fun ForgetToken(onForget: () -> Unit) {
+private fun ForgetToken(data: AppData) {
+    val scope = rememberCoroutineScope()
+    val reminders by changes(data).reminders.state.collectAsStateWithLifecycle()
     var asks by rememberSaveable { mutableStateOf(false) }
+    var works by remember { mutableStateOf(false) }                      // some seconds: the laptop hears it first
     val title = stringResource(R.string.settings_forget)
+    if (works) return Column(Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) { ProgressLine(); AppText(stringResource(R.string.forgetting), Modifier.padding(top = 8.dp)) }
     ActionRow(title, stringResource(R.string.settings_forget_note), { asks = true }, Modifier.padding(top = 16.dp))
     if (asks) AskFirst(
-        title, stringResource(R.string.settings_forget_question), stringResource(R.string.settings_forget_do),
-        onNo = { asks = false }, onYes = { asks = false; onForget() },
+        title, listOfNotNull(stringResource(R.string.settings_forget_question), reminders.unsent.size.takeIf { it > 0 }?.let { stringResource(R.string.forget_unsent, it) }).joinToString("\n\n"), stringResource(R.string.settings_forget_do),
+        onNo = { asks = false }, onYes = {
+            asks = false
+            works = true
+            scope.launch { withContext(NonCancellable) { data.connections.forgetToken() }; works = false }          // also when the page is left
+        },
     )
 }

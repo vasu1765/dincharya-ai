@@ -57,7 +57,9 @@ import app.dincharya.ui.status
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Is everything working, and how is it set. The first and the last block work without a connection too. */
 @Composable
@@ -205,7 +207,7 @@ private fun DeleteSavedData(data: AppData, lastSaved: OffsetDateTime?, today: Lo
     ActionRow(title, stringResource(R.string.settings_delete_note, words().run { "${relative(at.toLocalDate(), today)}, ${time(at)}" }), { asks = true })
     if (asks) AskFirst(
         title, stringResource(R.string.settings_delete_question), stringResource(R.string.settings_delete_do),
-        onNo = { asks = false }, onYes = { asks = false; scope.launch { data.connections.deleteSavedData() } },
+        onNo = { asks = false }, onYes = { asks = false; scope.launch { withContext(NonCancellable) { data.connections.deleteSavedData() } } },
     )
 }
 
