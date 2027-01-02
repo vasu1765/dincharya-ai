@@ -205,6 +205,9 @@ class ReadOnlyJourneyTest : Journey() {
         compose.waitForIdle()
         assertTrue("dark is not darker than light", brightness() < light / 3)
         find(says("Walk")).assertIsDisplayed()
+        compose.waitUntil("a light strip behind the buttons of Android", 5_000) {
+            compose.onRoot().captureToImage().asAndroidBitmap().run { android.graphics.Color.luminance(getPixel(2, height - 20)) < 0.1f }
+        }
     }
 
     /** Twice the text size, inside the app only. The five entries and the parts stay readable and can be pressed. */

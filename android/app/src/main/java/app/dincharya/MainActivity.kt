@@ -44,7 +44,8 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             DincharyaApp(data) { dark ->                                 // the clock and the battery stay readable
-                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                // not `auto`: with it Android lays its own light strip behind its three buttons, also in the dark app
+                val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(bars, bars)
             }
         }
