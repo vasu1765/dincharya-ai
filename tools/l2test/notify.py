@@ -2,6 +2,9 @@
 this file: it asks and tells as the app does. A reminder is made due by changing its stored time; the clock is never changed."""
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
+import json
+import subprocess
+import sys
 import time
 
 from psycopg.types.json import Jsonb
@@ -10,9 +13,11 @@ from dincharya import daily_notice as dn
 from dincharya.actions import kinds
 from dincharya.api import notify
 
+from . import actions
 from .actions import act, app, result
 from .cases import IST, buttons, check, confirmation, press, say, unsettled
 from .companion import make, make_due as telegram_due, named, nothing, one, wait_named
+from .pg import REPO
 
 WAIT = 90
 
@@ -281,6 +286,76 @@ def outage(env):
     check(not told, f"told as missed: {told}")
 
 
+def phone_rows(env):
+    """Rows of every kind from the phone: shown, Done, and a Later that still waits. Nothing of it is due during a run."""
+    for name, hour, kind, more in (("Kazoo", 1, "done", {}), ("Ocarina", 0, "later", {"minutes": 60})):
+        _, _, slot, phone = prepared(env, name, hour)
+        due(env, slot)
+        receipt(env, "shown", phone, slot)
+        receipt(env, kind, phone, slot, **more)
+    check(env.q("SELECT (SELECT count(*) FROM beta.phone_choice),(SELECT count(*) FROM beta.phone_receipt),"
+                "(SELECT count(*) FROM beta.daily_notice WHERE phone_action IS NOT NULL)") == [(1, 4, 2)], "phone rows")
+
+
+def shown_counts(env):
+    """What the phone showed counts as sent: the date cannot be skipped, moved or put back any more, and the export says so."""
+    wrong = []
+    for channel in ("phone_first", "both"):
+        phone = choose(env, channel)
+        name = f"Date {actions.tag()}"
+        rule = actions.make(env, name, "02:07", reminders_before=[15])
+        day, moved = (f"{actions.ahead(4)}T{time_}:00+05:30" for time_ in ("02:07", "03:33"))
+        actions.done(actions.confirm(env, actions.done(actions.act(env, "date.move", dict(schedule_id=rule, starts=day, to=moved)))), "saved")
+        slot, = env.q("SELECT s.id FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s AND o.starts=%s AND o.enabled", (rule, moved))[0]
+        old = actions.done(actions.act(env, "date.skip", dict(schedule_id=rule, starts=moved)))
+        receipt(env, "shown", phone, str(slot))
+        actions.confirm(env, old)                               # a preview from before
+        for kind, more in (("date.skip", {}), ("date.move", {"to": f"{actions.ahead(4)}T04:44:00+05:30"}), ("date.restore", {})):
+            got = actions.act(env, kind, dict(schedule_id=rule, starts=moved, **more))
+            if (got["refusal"] or {}).get("code") != "reminder_sent":
+                wrong.append((channel, kind, got))
+        check(env.q("SELECT enabled FROM beta.occurrence WHERE rule=%s AND starts=%s", (rule, moved)) == [(True,)], "changed by the old preview")
+    check(not wrong, str(wrong))
+    title, _, slot, phone = prepared(env, "Spinet", 23)
+    due(env, slot)
+    receipt(env, "shown", phone, slot)
+    wish = receipt(env, "later", phone, slot, minutes=10)
+    receipt(env, "shown", phone, slot, repeat=wish["id"])
+    env.admin.execute("ALTER ROLE personal_backup LOGIN")       # as provisioned on the laptop
+    folder = env.run_dir / "phone-export"
+    run = subprocess.run([sys.executable, "-B", str(REPO / "scripts/personal-export.py"), str(folder), env.pg.name], capture_output=True, text=True, timeout=120)
+    check(run.returncode == 0 and "Every count equals the database" in run.stdout, run.stdout + run.stderr[-500:])
+    for part in ("reminders", "later-reminders"):
+        found = [row["state"] for row in json.loads((folder / f"{part}.json").read_text()) if row["title"] == title]
+        check(found == ["shown on the phone"], f"{part}: {found}")
+
+
+def covered(env):
+    """Later in Telegram, then another reminder of the same event is shown on the phone only: the Later does not come as well."""
+    title, pid = make(env, "Celesta", 22, "1 hour before, at start")
+    phone = choose(env, "phone_first")
+    first, second = (str(key) for key, in env.q("SELECT s.id FROM beta.slot s JOIN beta.occurrence o ON o.id=s.occurrence WHERE o.rule=%s ORDER BY s.minutes DESC", (pid,)))
+    mark = env.api.mark()
+    due(env, first)
+    entry = one(wait_named(env, mark, title, 8))
+    arm(env, phone)
+    press(env, entry["result"]["message_id"], "rem/10")
+    due(env, second)
+    receipt(env, "shown", phone, second)
+    telegram_due(env, entry)
+    nothing(env, title, 6)
+    check(env.q("SELECT closed FROM beta.daily_notice WHERE slot=%s", (int(first),)) == [("covered",)], "not covered")
+    press(env, entry["result"]["message_id"], "rem/done")
+    # A receipt that is older than the press, but arrives after it, ends nothing.
+    title, slot, phone, entry = backup(env, "Dulcimer", 21)
+    rang = datetime.now(IST) - timedelta(seconds=90)
+    press(env, entry["result"]["message_id"], "rem/10")
+    tell(env, "shown", phone, reminder=slot, at=rang.isoformat())
+    mark = env.api.mark()
+    telegram_due(env, entry)
+    one(wait_named(env, mark, title))
+
+
 CASES = [("L2-NOT-NEVER", never), ("L2-NOT-FIRST", first), ("L2-NOT-UNARMED", unarmed), ("L2-NOT-BOTH", both), ("L2-NOT-DONE", done),
          ("L2-NOT-LATER", later), ("L2-NOT-NEWEST", newest), ("L2-NOT-CANCELLED", cancelled), ("L2-NOT-RESTART", restart), ("L2-NOT-UNCERTAIN", uncertain),
-         ("L2-NOT-OLD-LATER", old_later), ("L2-NOT-LONG-OFF", long_off), ("L2-NOT-OUTAGE", outage)]
+         ("L2-NOT-OLD-LATER", old_later), ("L2-NOT-LONG-OFF", long_off), ("L2-NOT-OUTAGE", outage), ("L2-NOT-COUNTS", shown_counts), ("L2-NOT-COVERED", covered)]

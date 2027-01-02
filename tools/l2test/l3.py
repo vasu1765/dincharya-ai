@@ -895,11 +895,12 @@ def r1_m11_upgrade(env):
 
 def m12_upgrade(env):
     """Milestone 11 to 12: every file of its manifest. Afterwards the app reads, makes a schedule and cancels it."""
-    from . import actions
-    optional_upgrade(env, 13, ("app_action", "app_card"), "M12_SCOPE", installed=12)
+    from . import actions, notify
+    optional_upgrade(env, 13, ("app_action", "app_card", "phone_choice", "phone_receipt"), "M12_SCOPE", installed=12)
     rule = actions.make(env, f"From the app {actions.tag()}", "02:17")
     shown = actions.done(actions.act(env, "schedule.cancel", dict(schedule_id=rule, revision=1)))
     actions.done(actions.confirm(env, shown), "saved")
+    notify.phone_rows(env)
 
 
 def optional_upgrade(env, milestone, tables, scope=None, installed=None):
@@ -1149,7 +1150,7 @@ def weekly_restore(env, session, R, operator, container):
 
 def app_rows(env):
     """Rows of every kind from the app, as a backup finds them: saved, open and closed previews, and single dates changed, put back and changed again."""
-    from . import actions
+    from . import actions, notify
     actions.one_date(env)
     actions.proof(env)
     day = actions.ahead(5)
@@ -1158,6 +1159,7 @@ def app_rows(env):
                          ("date.skip", dict(starts=f"{day}T01:47:00+05:30"))):
         actions.done(actions.confirm(env, actions.done(actions.act(env, kind, dict(schedule_id=rule, **fields)))), "saved")
     check(env.q("SELECT count(*) FROM beta.date_restore WHERE operation IS NOT NULL")[0][0] > 3 and env.q("SELECT count(*) FROM beta.app_card WHERE closed IS NULL") != [(0,)], "app rows")
+    notify.phone_rows(env)
 
 
 def renewal(env):

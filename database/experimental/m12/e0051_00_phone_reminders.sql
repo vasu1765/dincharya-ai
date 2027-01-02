@@ -1,5 +1,5 @@
 -- M12, package N: the phone rings from its own alarms and sends a receipt. Contract: docs/engineering/m12/NOTIFY.md.
--- Two new tables, one optional column, five functions with one more condition. Without a row in beta.phone_choice nothing behaves differently.
+-- Two new tables, one optional column, ten functions with one more condition. Without a row in beta.phone_choice nothing behaves differently.
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'dincharya_personal_candidate' OR current_setting('server_version_num')::int/10000<>17
@@ -55,11 +55,15 @@ ALTER TABLE beta.daily_notice ADD CONSTRAINT daily_notice_origin CHECK(CASE kind
  WHEN 'later' THEN day IS NULL AND slot IS NOT NULL AND (source_message IS NULL)<>(phone_action IS NULL) AND pressed_at IS NOT NULL
  ELSE day IS NULL AND slot IS NULL AND source_message IS NULL AND phone_action IS NULL AND pressed_at IS NULL END);
 
--- This phone confirmed an alarm for this reminder within the last day.
+-- This phone confirmed an alarm for this reminder, however long ago: it rings also while the laptop is off.
+CREATE FUNCTION beta.phone_rings(slot_arg bigint) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT EXISTS(SELECT FROM beta.phone_choice c JOIN beta.authority a ON a.epoch=c.epoch WHERE c.channel<>'telegram' AND slot_arg=ANY(c.armed))
+$$;
+-- And it did so within the last day, so Telegram may wait for it.
 CREATE FUNCTION beta.phone_armed(slot_arg bigint) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
- SELECT EXISTS(SELECT FROM beta.phone_choice c JOIN beta.authority a ON a.epoch=c.epoch
-  WHERE c.channel<>'telegram' AND c.armed_at>clock_timestamp()-interval '24 hours' AND slot_arg=ANY(c.armed))
+ SELECT beta.phone_rings(slot_arg) AND EXISTS(SELECT FROM beta.phone_choice c WHERE c.armed_at>clock_timestamp()-interval '24 hours')
 $$;
 CREATE FUNCTION beta.phone_wait() RETURNS interval LANGUAGE sql IMMUTABLE AS $$ SELECT interval '90 seconds' $$;
 -- "Phone first": Telegram leaves this reminder to the phone for now.
@@ -70,6 +74,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
 $$;
 CREATE FUNCTION beta.phone_showed(slot_arg bigint) RETURNS boolean
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$ SELECT EXISTS(SELECT FROM beta.phone_receipt r WHERE r.slot=slot_arg) $$;
+-- After Later was pressed. A receipt can be old when it arrives, so the time of the phone's clock counts, but never one in the future.
+CREATE FUNCTION beta.phone_showed_after(n beta.daily_notice,occurrence_arg bigint) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $$
+ SELECT EXISTS(SELECT FROM beta.phone_receipt r JOIN beta.slot s ON s.id=r.slot WHERE s.occurrence=occurrence_arg AND r.what='shown'
+  AND least(r.at,r.stored_at)>coalesce((SELECT least(p.at,p.stored_at) FROM beta.phone_receipt p WHERE p.action=n.phone_action),n.pressed_at))
+$$;
 
 -- For the worker's text: this message comes because the phone was asked first and did not confirm.
 CREATE FUNCTION beta.phone_backup(lease_arg uuid) RETURNS boolean
@@ -88,7 +98,8 @@ BEGIN
   ['beta.claim()','AND beta.lunar_rule_allowed(o.rule)','AND beta.lunar_rule_allowed(o.rule) AND NOT beta.phone_waits(s.id,s.due)'],
   -- The laptop was off. The phone may well have rung, and its receipt is still on the way.
   ['beta.take_trouble(bigint,bigint)','t.kind=''late'' AND t.ticket IS NULL',
-   't.kind=''late'' AND t.ticket IS NULL AND (t.noted_at<clock_timestamp()-interval ''2 hours'' OR NOT beta.phone_armed(t.slot))'],
+   't.kind=''late'' AND t.ticket IS NULL AND NOT beta.phone_showed(t.slot) AND (t.noted_at<clock_timestamp()-interval ''2 hours'' OR NOT beta.phone_rings(t.slot))'],
+  ['beta.recent_trouble(bigint,bigint)','s.state=''cancelled'' AND EXISTS(','s.state=''cancelled'' AND NOT beta.phone_showed(s.id) AND EXISTS('],
   -- The answer to a change from the app (e0050) never goes to Telegram.
   ['beta.take_trouble(bigint,bigint)','c.state=''uncertain'' AND c.epoch=ep',
    'c.state=''uncertain'' AND c.epoch=ep AND NOT beta.app_call(c)'],
@@ -96,6 +107,13 @@ BEGIN
   ['beta.press_reminder(bigint,bigint,bigint,text)','SELECT * INTO n FROM beta.daily_notice l WHERE l.epoch=ep AND l.source_message=message_arg;',
    'SELECT * INTO n FROM beta.daily_notice l WHERE l.epoch=ep AND l.source_message=message_arg;
  IF EXISTS(SELECT FROM beta.daily_notice l WHERE l.slot=reminder AND l.phone_action IS NOT NULL AND l.closed=''done'') THEN outcome:=''closed''; RETURN NEXT; RETURN; END IF;'],
+  -- A Later ends when another reminder of the event was shown after it: on the phone as in Telegram.
+  ['beta.reserve_daily_notice(bigint,bigint,uuid[])','AND a.outcome=''sent'' AND a.at>n.pressed_at) THEN',
+   'AND a.outcome=''sent'' AND a.at>n.pressed_at) OR beta.phone_showed_after(n,event.occurrence) THEN'],
+  -- A date whose reminder the phone showed cannot be skipped, moved or put back any more, as if Telegram had sent it.
+  ['beta.ui_gregorian_occurrence_draft(bigint,bigint,bigint,uuid,date,time,date,time)','(s.attempts<>0 OR','(s.attempts<>0 OR beta.phone_showed(s.id) OR'],
+  ['beta.decide_gregorian_occurrence(uuid,bigint,bigint,uuid,beta.proposal,boolean)','(s.attempts<>0 OR','(s.attempts<>0 OR beta.phone_showed(s.id) OR'],
+  ['beta.date_restore_status(beta.proposal,bigint,bigint,timestamptz)','(s.attempts<>0 OR','(s.attempts<>0 OR beta.phone_showed(s.id) OR'],
   ['beta.calendar(bigint,bigint,date,date)','WHEN s.state=''sent'' THEN ''sent''','WHEN s.state=''sent'' OR s.state<>''pending'' AND beta.phone_showed(s.id) THEN ''sent'''],
   ['beta.calendar(bigint,bigint,date,date)','(s.state IN (''sent'',''uncertain'',''dead'') OR','(s.state IN (''sent'',''uncertain'',''dead'') OR beta.phone_showed(s.id) OR'],
   ['beta.yesterday(bigint,bigint)','WHEN s.state=''sent'' THEN ''sent''','WHEN s.state=''sent'' OR s.state<>''pending'' AND beta.phone_showed(s.id) THEN ''sent'''],
@@ -175,7 +193,7 @@ BEGIN
   SELECT s.message FROM beta.slot s WHERE s.id=slot_arg UNION SELECT n.message FROM beta.daily_notice n WHERE n.slot=slot_arg) m WHERE m.message IS NOT NULL;
  SELECT * INTO r FROM beta.phone_receipt x WHERE x.action=action_arg;
  IF FOUND THEN
-  outcome:=r.outcome; again:=(SELECT n.due-beta.phone_wait() FROM beta.daily_notice n WHERE n.phone_action=action_arg AND n.closed IS NULL);
+  outcome:=r.outcome; again:=(SELECT least(r.at,r.stored_at)+r.minutes*interval '1 minute' FROM beta.daily_notice n WHERE n.phone_action=action_arg AND n.closed IS NULL);
   RETURN NEXT; RETURN;
  END IF;
  outcome:=CASE WHEN what_arg<>'shown' AND EXISTS(SELECT FROM beta.daily_notice n WHERE n.slot=slot_arg AND n.closed='done') THEN 'closed'
@@ -193,13 +211,14 @@ BEGIN
     WHERE s.id=n.slot AND s.occurrence=event.occurrence AND n.epoch=ep AND n.closed IS NULL AND n.started_at IS NULL RETURNING n.source_message)
   SELECT array_agg(e.source_message) INTO replaced FROM ended e WHERE e.source_message IS NOT NULL;
   again:=CASE what_arg WHEN 'later' THEN least(at_arg,moment)+minutes_arg*interval '1 minute' END;
+  -- A Later that was long on its way: the receipt of its second ringing comes right after it, so the wait begins now.
   INSERT INTO beta.daily_notice(epoch,kind,slot,phone_action,due,pressed_at,closed)
-   VALUES(ep,'later',slot_arg,action_arg,coalesce(again+beta.phone_wait(),moment),moment,CASE what_arg WHEN 'done' THEN 'done' END);
+   VALUES(ep,'later',slot_arg,action_arg,CASE what_arg WHEN 'later' THEN greatest(again,moment)+beta.phone_wait() ELSE moment END,moment,CASE what_arg WHEN 'done' THEN 'done' END);
  END IF;
  RETURN NEXT;
 END $$;
 
-REVOKE ALL ON FUNCTION beta.phone_armed(bigint),beta.phone_wait(),beta.phone_waits(bigint,timestamptz),beta.phone_showed(bigint),beta.phone_backup(uuid),
+REVOKE ALL ON FUNCTION beta.phone_rings(bigint),beta.phone_armed(bigint),beta.phone_showed_after(beta.daily_notice,bigint),beta.phone_wait(),beta.phone_waits(bigint,timestamptz),beta.phone_showed(bigint),beta.phone_backup(uuid),
  beta.phone_feed(bigint,bigint,uuid),beta.choose_phone(bigint,bigint,text,uuid),beta.arm_phone(bigint,bigint,uuid,bigint[]),
  beta.phone_press(bigint,bigint,uuid,uuid,bigint,text,timestamptz,integer,uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION beta.phone_backup(uuid) TO personal_worker;
