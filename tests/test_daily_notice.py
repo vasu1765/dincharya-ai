@@ -251,6 +251,10 @@ class Buttons(unittest.TestCase):
             self.assertEqual([(body["message_id"], body["text"], body["reply_markup"]) for _, body in review.log[3:]],
                              [(n, f"{TEXT}\n{line}", dn.ui.keyboard([])) for n in (70, 71)])
 
+    def test_a_later_pressed_on_the_phone_has_no_message_to_edit(self):
+        review, outcome = self.press("rem/done", "done", replaced=[None, 70])
+        self.assertEqual((outcome, [body["message_id"] for name, body in review.log[2:]]), ("done", [77, 70]))
+
     def test_a_failed_edit_or_database_never_stops_the_service(self):
         self.assertEqual(self.press("rem/done", "done", answer=httpx.ReadTimeout("x"))[1], "done")
         review, result = self.press("rem/60")               # the database gives nothing usable
@@ -271,7 +275,7 @@ class Buttons(unittest.TestCase):
 
 
 class OrdinaryReminders(unittest.TestCase):
-    def body(self, study=None, **options):
+    def body(self, study=None, backup=False, **options):
         """What the journaled worker sends for one claim."""
         from dincharya import journal_runtime as jr
         sent, custody = [], object.__new__(jr.RuntimeCustody)
@@ -279,7 +283,7 @@ class OrdinaryReminders(unittest.TestCase):
             object.__setattr__(custody, name, Mock())
         object.__setattr__(custody, "receipts", Mock())
         store = Mock()
-        store.body.return_value, store.study.return_value = (101, "Yoga"), study
+        store.body.return_value, store.study.return_value, store.backup.return_value = (101, "Yoga"), study, backup
 
         def record(method, body):
             sent.append(body)
@@ -293,6 +297,10 @@ class OrdinaryReminders(unittest.TestCase):
 
     def test_without_the_database_file_the_message_is_as_before(self):
         self.assertEqual(self.body(), {"chat_id": 101, "text": TEXT})
+
+    def test_the_backup_of_the_phone_names_itself(self):
+        self.assertEqual(self.body(learning=True, buttons=True, backup=True),
+                         {"chat_id": 101, "text": f"{TEXT}\n{dn.BACKUP}", "reply_markup": dn.BUTTONS})
 
     def test_ordinary_reminders_get_the_buttons_and_the_same_text(self):
         body = self.body(learning=True, buttons=True)
