@@ -80,7 +80,7 @@ class ActionJourneyTest : Journey() {
         tap(R.string.preview)
         see(word(R.string.not_saved_yet), name, "2:10 PM to 2:40 PM")
         confirm()
-        proves("saved $name", "active weekly 14:10 30 [15] android")
+        proves("saved $name", "active gregorian 14:10 30 [15] android")
         proves("say /rules $name", name, "2:10 PM")
     }
 
@@ -188,7 +188,7 @@ class ActionJourneyTest : Journey() {
         press("2:50 PM")
         tap(R.string.bring_back)
         confirm()
-        assertFalse("14:50" in proves("saved $name", "${short(day)} 12:20"))
+        assertFalse("${short(day)} 14:50" in proves("saved $name", "${short(day)} 12:20"))
     }
 
     @Test

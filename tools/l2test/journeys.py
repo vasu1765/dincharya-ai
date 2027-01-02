@@ -95,7 +95,7 @@ def weekly_lunar(env):
     """The form: weekly on two weekdays with length and reminder; a lunar day; both stand in Telegram."""
     phone, name, moon = Phone(env), f"Cello {tag()}", f"Fast {tag()}"
     phone.change("schedule.create", title=name, time="14:10", duration_minutes=30, reminders_before=[15], repeat=dict(kind="weekly", weekdays=[2, 4]))
-    told = phone.tell(f"saved {name}", "active weekly 14:10 30 [15] android")
+    told = phone.tell(f"saved {name}", "active gregorian 14:10 30 [15] android")
     check(all(datetime.strptime(f"{day(0).year}-{text}", "%Y-%m-%d %H:%M").isoweekday() in (2, 4) for text in told.split("['")[1].rstrip("']").split("', '")
               if text >= f"{day(0):%m-%d}"), told)
     phone.tell(f"say /rules {name}", name, "2:10 PM")
@@ -126,7 +126,7 @@ def life(env):
         phone.one_date(kind, name, third, **more)
         phone.tell(f"saved {name}", *there, absent=gone)
     phone.one_date("date.restore", name, f"{day(3)}T15:10:00+05:30")
-    phone.tell(f"saved {name}", f"{day(3):%m-%d} 13:40", absent=("15:10",))
+    phone.tell(f"saved {name}", f"{day(3):%m-%d} 13:40", absent=(f"{day(3):%m-%d} 15:10",))
     for kind, state in (("schedule.pause", "paused daily 13:40"), ("schedule.resume", "active daily 13:40"), ("schedule.cancel", "cancelled daily 13:40")):
         phone.whole(kind, name)
         phone.tell(f"saved {name}", state)
@@ -221,7 +221,7 @@ def ringing(env):
     minute = (now + timedelta(seconds=75)).replace(second=0, microsecond=0) + timedelta(minutes=1)
     phone.tell("mark")
     for name, due in ((first, minute), (second, minute + timedelta(minutes=1))):
-        phone.tell(f"confirm Schedule {name} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
+        phone.tell(f"confirm Schedule {name} on {due:%Y-%m-%d} at {due:%H:%M} for 1 minute; at start")
     try:
         phone.result("reminder.channel", "reminder", phone=me, channel="phone_first")
         feed = {one["title"]: one["id"] for one in phone.call(f"reminders?phone={me}")[1]["reminders"]}

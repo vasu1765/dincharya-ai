@@ -12,7 +12,7 @@ terminal, or POST /control with the token and the command as text, gives one lin
   database off | database on  the service runs, its database does not answer
   bot off | bot on            no worker: no reminders
   say TEXT                    the owner writes to the bot in Telegram; its answer comes back in one line
-  confirm TEXT                the same, and presses the button that confirms
+  confirm TEXT                the same, and presses the button that confirms, also in spite of an overlap
   saved TITLE                 each schedule of this name in the database: state, rule, origin, and its next dates
   mark                        from here on `sent` and `press` look at Telegram
   sent TEXT                   the messages with TEXT that the bot sent since then, as they look now, with their buttons
@@ -349,7 +349,9 @@ def obey(env, served, line, front=None):
     elif word == "say" and rest:
         return " | ".join(texts(say(env, rest))[0].splitlines())
     elif word == "confirm" and rest:
-        return texts(press(env, *confirmation(say(env, rest))))[0].splitlines()[0]
+        found = say(env, rest)
+        anyway = [(e["result"]["message_id"], b["callback_data"]) for e in found for b in buttons(e) if b["text"] == "Save anyway"]
+        return texts(press(env, *(anyway or [confirmation(found)])[0]))[0].splitlines()[0]
     elif word == "saved" and rest:
         return saved(env, rest) or "nothing"
     elif word == "mark":

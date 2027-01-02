@@ -47,7 +47,7 @@ class ReminderJourneyTest : Journey() {
         val minute = LocalDateTime.now(IST).plusSeconds(90).truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
         backend("mark")
         for ((name, at) in listOf(first to minute, second to minute.plusMinutes(1)))
-            backend("confirm Schedule $name on ${at.toLocalDate()} at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))}; at start")
+            backend("confirm Schedule $name on ${at.toLocalDate()} at ${at.format(DateTimeFormatter.ofPattern("HH:mm"))} for 1 minute; at start")
         channel(R.string.channel_phone)
         see(word(R.string.reminders_set), first)
         assertEquals("the phone is not ready", emptyList<Any>(), Reminders.of(app).state.value.missing)
