@@ -86,7 +86,6 @@
     <string name="written">लिखा</string>
     <string name="not_today">आज नहीं</string>
     <string name="you_asked">आप, %1$s</string>
-    <string name="only_in_telegram">मैं अभी ऐप से कुछ बदल नहीं सकता। Telegram में यह भेजें:</string>
     <string name="update_app">इसे देखने के लिए ऐप अपडेट करें।</string>
     <string name="no_answer_yet">अभी कोई जवाब नहीं।</string>
     <string name="question_kept">लैपटॉप से कनेक्शन नहीं है। आपका सवाल यहीं है।</string>

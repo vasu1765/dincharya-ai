@@ -105,7 +105,7 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
     val facts = new != null && shown.operation in setOf("create", "change")
     if (facts) Facts(shown.before?.version(), new, hide, today)
     // the bot's own text is always complete: without the lines above, and for an end that they do not show
-    if (!facts || !new.endless && new.dates.size > 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
+    if (!facts || !new.endless && new.dates.size != 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
     if (shown.overlaps.isNotEmpty()) {
         AppText(
             stringResource(R.string.overlaps_title), space.padding(top = 10.dp, bottom = 2.dp).semantics { heading() },

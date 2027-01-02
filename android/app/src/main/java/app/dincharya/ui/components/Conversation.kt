@@ -63,9 +63,6 @@ data class TextBlock(val text: String, val language: Language) : AnswerBlock
 /** A word that opens a screen; [route] as the API sends it. */
 data class LinkBlock(val label: String, val route: String) : AnswerBlock
 
-/** A wish to change something: the sentence exactly as typed, for Telegram. */
-data class CopyBlock(val sentence: String) : AnswerBlock
-
 /** The bot needs to know which one is meant. Each choice sends its [Choice.question]. */
 data class ChoicesBlock(val choices: List<Choice>) : AnswerBlock
 data class Choice(val label: String, val question: String)
@@ -139,10 +136,6 @@ fun AnswerItem(
         is LinkBlock -> Box(
             Modifier.clickable { actions.onLink(block.route) }.heightIn(min = 48.dp), Alignment.CenterStart,
         ) { LinkWords(block.label) }
-        is CopyBlock -> {
-            AppText(stringResource(R.string.only_in_telegram))
-            CopyCommand(block.sentence, Modifier.padding(top = 10.dp))
-        }
         is ChoicesBlock -> Chips(block.choices.map { it.label }, Modifier.padding(top = 8.dp)) { actions.onQuestion(block.choices[it].question) }
         is ChangeBlock -> block.content()
         UnknownBlock -> AppText(stringResource(R.string.update_app), color = MaterialTheme.colorScheme.onSurfaceVariant)
