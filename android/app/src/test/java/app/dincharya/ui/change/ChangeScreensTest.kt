@@ -167,7 +167,7 @@ class ChangeScreensTest {
         form()
         laptop.next += FakeCalls.offline
         field.performTextInput("Dentist tomorrow 4 pm"); press("Preview")
-        says("Nothing was saved. Your entries stay here."); field.assertTextContains("Dentist tomorrow 4 pm")
+        says("No connection to the laptop. Your entries stay here."); field.assertTextContains("Dentist tomorrow 4 pm")
         press("Preview"); says("No changes made yet"); assertEquals(1, laptop.sent.map { it.id }.toSet().size)
     }
 
@@ -264,7 +264,7 @@ class ChangeScreensTest {
         schedule()
         list("This date: Thu, 4 Mar"); list("Skip it"); compose.onNodeWithText("Skip it", substring = true).performClick()
         laptop.sent.single().let { assertEquals("date.skip", it.kind); it.same("""{"schedule_id":"Walk","starts":"2027-03-04T17:30:00+05:30"}""") }
-        says("Skip Walk once"); says("Thu, 4 Mar, 5:30 PM"); says("All other dates stay."); press("Don’t save"); list("All dates"); list("Pause")
+        says("Skip Walk once"); says("4 March 2027, 5:30 PM"); says("All other dates stay."); press("Don’t save"); list("All dates"); list("Pause")
         compose.onNodeWithText("Pause", substring = true).performClick(); laptop.sent.last().same("""{"schedule_id":"Walk","revision":1}""")
         says("Pause Walk"); says("until you start it again"); says("Every Mon, Wed, Thu and Sat at 5:30 PM"); silent("The text of the bot")
     }
@@ -392,7 +392,7 @@ class ChangeScreensTest {
         form(LocalDate.of(2027, 3, 9)); field.performTextInput("Dentist")
         compose.onNodeWithText("Time").performScrollTo().performClick(); press("Done")
         laptop.next += away
-        press("Preview"); says("its service for the app does not run. Nothing was saved. Your entries stay here.")
+        press("Preview"); says("its app service is unavailable. Your entries stay here.")
         press("Preview"); laptop.next += listOf(away, away, away)
         compose.onNodeWithText("Confirm").performScrollTo().performClick()
         says("its service for the app does not run. The phone tries again by itself."); says("I don’t know yet whether this was saved."); silent("Nothing was saved")

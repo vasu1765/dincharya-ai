@@ -123,7 +123,7 @@ class DeviceCases(Base):
 
     def test_wifi_needs_a_successful_probe_after_switching_back(self):
         self.assertFalse(longrun.verdict("wifi", [], 25)[0])
-        self.assertTrue(longrun.verdict("wifi", [dict(what="look", state="Connected")], 25)[0])
+        self.assertTrue(longrun.verdict("wifi", [dict(what="link", state="PhoneOffline", net="none", at=0), dict(what="link", state="Connected", net="wifi", at=1), dict(what="look", state="Connected", net="wifi", at=2)], 25)[0])
 
     def test_revoke_only_a_temporary_lab_grant(self):
         for marker in ("temporary", ""):
