@@ -87,9 +87,25 @@ M10_TEXT = {**M7_TEXT,
             "START-DB": "docker start of the parked database only. It must be the Milestone 9 schema and idle.",
             "REHEARSE": "Restore it again and apply e0045_00, e0045_01, e0046_00 and e0047_00 there; every existing row must be unchanged."}
 M10_STEPS = tuple((name, M10_TEXT.get(name, text)) for name, text in STEPS)
+R1_SCOPE = "personal e0047 upgrade session"
+R1_TEXT = {**M7_TEXT,
+           "START-DB": "docker start of the parked database only. It must be the Milestone 10 schema and idle.",
+           "REHEARSE": "Restore it again and apply e0048_00 there; every existing row must be unchanged."}
+R1_STEPS = tuple((name, R1_TEXT.get(name, text)) for name, text in STEPS)
+M11_SCOPE = "personal e0048 upgrade session"                     # from R1
+M10_M11_SCOPE = "personal e0047 to e0049 upgrade session"        # from Milestone 10, with R1 in the same step
+M11_TEXT = {**M7_TEXT,
+            "START-DB": "docker start of the parked database only. It must be the R1 schema and idle.",
+            "REHEARSE": "Restore it again and apply e0049_00 there; every existing row must be unchanged."}
+M11_STEPS = tuple((name, M11_TEXT.get(name, text)) for name, text in STEPS)
+M10_M11_TEXT = {**R1_TEXT,
+                "REHEARSE": "Restore it again and apply e0048_00 and e0049_00 there; every existing row must be unchanged.",
+                "MIGRATE": "Apply the same files to the personal database, then verify rows, defaults, constraints and schema."}
+M10_M11_STEPS = tuple((name, M10_M11_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK), M9_SCOPE: (M9_STEPS, ROLLBACK),
-              M10_SCOPE: (M10_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, M10_SCOPE: 9}        # the entry of the release tool's STAGES a procedure applies
+              M10_SCOPE: (M10_STEPS, ROLLBACK), R1_SCOPE: (R1_STEPS, ROLLBACK), M11_SCOPE: (M11_STEPS, ROLLBACK),
+              M10_M11_SCOPE: (M10_M11_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, M10_SCOPE: 9, R1_SCOPE: 10, M11_SCOPE: 11, M10_M11_SCOPE: 12}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -174,6 +190,13 @@ def database_changed(operator_root):
     """True when this release has other database files than the release approved now."""
     approved_now = json.loads((Path(operator_root) / "approval.json").read_bytes())["revision"]
     return bool(run("git", "-C", str(REPO), "diff", "--name-only", approved_now, "HEAD", "--", "database"))
+
+
+def upgrade_scope(target):
+    """The step to this release's schema from what the last migration record installed: R1, or Milestone 10 without it. START-DB
+    compares the database itself with the same step and refuses any other schema."""
+    stages, installed = release()["STAGES"], json.loads(Path(target["migration"]).read_bytes())["scope"]
+    return M11_SCOPE if installed == stages[STAGE[R1_SCOPE]].migration else M10_M11_SCOPE
 
 
 def changed_files(operator_root, database=False):
@@ -336,6 +359,8 @@ class Session:
 
     # steps ----------------------------------------------------------------------------------------------------
     def source_checks(self):
+        require(not run("docker", "ps", "-q", "--filter", "label=com.docker.compose.project=dincharya-api"),
+                "the service for the app is running and uses the database. Stop it first: python -B scripts/personal-api.py stop")
         run("bash", "scripts/m2-personal-preflight.sh", self.plan["revision"], self.t["operator_root"], sys.executable,
             cwd=REPO, timeout=300)
 
@@ -645,7 +670,7 @@ def next_attempt(revision):
         migrated = migrated or "MIGRATE" in state["done"]
     target = personal_target(len(earlier) + 1)
     code_only = migrated or not database_changed(target["operator_root"])
-    raw = render(target, 72, scope=CODE_SCOPE if code_only else M10_SCOPE, migrated=migrated)
+    raw = render(target, 72, scope=CODE_SCOPE if code_only else upgrade_scope(target), migrated=migrated)
     work = Path(target["work"])
     work.mkdir(mode=0o700)
     _atomic_write(work, "session-plan.json", raw)
@@ -703,7 +728,7 @@ def main(argv=None):
         require(not run("git", "status", "--porcelain"), "render from a clean checkout of the release revision")
         require(0 < args.hours * 3600 <= MAX_WINDOW, "the window is at most 72 hours")
         target = personal_target()
-        raw = render(target, args.hours, scope=M10_SCOPE if database_changed(target["operator_root"]) else CODE_SCOPE)
+        raw = render(target, args.hours, scope=upgrade_scope(target) if database_changed(target["operator_root"]) else CODE_SCOPE)
         private_file(args.out, raw)
         print("Changed files:", *file_names(json.loads(raw)["files"]), sep="\n  ")
         print(f"Plan {args.out}\nApproval SHA-256 {sha256(raw).hexdigest()}\nNothing was started or changed.")

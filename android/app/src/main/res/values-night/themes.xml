@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only the window before the first Compose frame, in the ground of ui/theme/Color.kt; colours and type are there. -->
+    <style name="Theme.Dincharya" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+    </style>
+</resources>

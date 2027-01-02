@@ -61,3 +61,11 @@ node_modules/
 # Orkestra local state (never commit) + build artifacts
 .orkestra/
 *.pyc
+
+# Android: keys, machine settings and build results
+*.keystore
+*.jks
+local.properties
+android/.gradle/
+android/.kotlin/
+android/**/build/

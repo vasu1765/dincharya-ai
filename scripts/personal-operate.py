@@ -21,6 +21,7 @@ personal one. A failed check never holds back reminders: `status` and a Windows 
 night. The background run also shows a Windows message when the approval ends soon and when it stopped by itself. A stop that needs the
 owner is also told once in Telegram. Five failures in a row or a STOP placed by someone else ends operation: the background run then
 stays off until the owner types `enable`. A held delivery, a shutdown, or Docker, the internet or Telegram being away, does not.
+The service for the app (personal-api.py) starts beside the bot if the owner switched it on, and ends with disable and renew.
 After a start, the newest nightly backup is copied outside the laptop if the owner set that up; docs/engineering/M6-RELIABILITY.md."""
 from datetime import datetime, timedelta, timezone
 import fcntl
@@ -304,13 +305,32 @@ class Installation:
         try:
             copied = read_json("backup-copy-status.json") if (STATE / "backup-copy.json").exists() else None
             checked = read_json("restore-check.json") or {}
+            facts = dict(maintenance=self.scrubbed(), check=checked.get("at"), passed=checked.get("passed"),
+                         **({"copy": {k: copied.get(k) for k in ("at", "passed")}} if copied else {}))
             draft = self.root / "host-status.tmp"
             with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
-                json.dump(dict(maintenance=self.scrubbed(), check=checked.get("at"), passed=checked.get("passed"),
-                               **({"copy": {k: copied.get(k) for k in ("at", "passed")}} if copied else {})), out)
+                json.dump(facts, out)
             os.replace(draft, self.root / "host-status.json")
+            if (STATE / "api").is_dir():        # the app's service reads no file of the bot
+                write_json("api/host-status.json", dict(facts, approval_end=read_json("operator/approval.json")["end"]))
         except Exception as exc:
             say(f"The facts for /status were not written: {type(exc).__name__}.")
+
+    def app_service(self, action):
+        """personal-api.py start or stop: the service for the phone beside the bot, if the owner switched it on. The bot neither waits
+        for its start nor depends on it. A start under way keeps the operation lock, so `disable` and `renew` stop it afterwards."""
+        try:
+            script = self.release / "scripts/personal-api.py"
+            if not script.exists() or not (STATE / ("api/enabled" if action == "start" else "api")).exists():
+                return
+            with open(os.open(STATE / "api/service.log", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as log:
+                service = subprocess.Popen([sys.executable, "-B", str(script), action, "--auto"], stdin=subprocess.DEVNULL, stdout=log,
+                                           stderr=subprocess.STDOUT, start_new_session=True,
+                                           pass_fds=(self.lock.fileno(),) if self.lock else ())
+            if action == "stop" and service.wait(90):
+                raise OSError
+        except Exception as exc:
+            say(f"The service for the app did not {action}: {type(exc).__name__}. The bot is not affected.")
 
     def notify(self, problem, text):
         notify(self.root, problem, text)
@@ -495,6 +515,7 @@ def renew(it, unlock):
     refuse_unfinished_upgrade()
     it.approval()                               # the checkout, the approval and the installed configuration agree
     it.put_stop()
+    it.app_service("stop")                      # the renewal demands that nobody else uses the database
     it.start_db()
     park(it)
     tool = runpy.run_path(str(it.release / "scripts/upgrade-session.py"), run_name="personal_renewal")
@@ -554,6 +575,7 @@ def operate(it, clock=time.time, pause=time.sleep):
     failures, away, offline = 0, 0, False
     it.put_stop()
     it.start_db()
+    it.app_service("start")
     while True:
         park(it)
         if it.stopping:
@@ -792,6 +814,7 @@ def disable():
         sys.exit("The operation has not ended yet. STOP is in place. Run disable again.")
     set_autostart("off")                        # it may have recorded a halt meanwhile
     it = Installation()
+    it.app_service("stop")
     if it.db_up():
         park(it)
         print("Off. STOP is in place and no runtime is running.")

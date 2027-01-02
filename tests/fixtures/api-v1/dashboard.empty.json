@@ -1,0 +1,46 @@
+{
+ "as_of": "2027-02-09T07:05:00+05:30",
+ "today": "2027-02-09",
+ "data": {
+  "appointments": [],
+  "more": false,
+  "panchang": {
+   "sunrise": "2027-02-09T07:04:00+05:30",
+   "sunset": "2027-02-09T18:06:00+05:30",
+   "tithi_at_sunrise": {
+    "ordinal": 3,
+    "paksha": "shukla",
+    "name": "Shukla Tritiya"
+   },
+   "changes": [
+    {
+     "at": "2027-02-09T01:06:00+05:30",
+     "ordinal": 3,
+     "paksha": "shukla",
+     "name": "Shukla Tritiya"
+    }
+   ]
+  },
+  "routines": {
+   "enabled": true,
+   "week_start": "2027-02-08",
+   "items": []
+  },
+  "bills": {
+   "enabled": true,
+   "open": [],
+   "coming": []
+  },
+  "learning": {
+   "enabled": true,
+   "next": [],
+   "revision_due": 0
+  },
+  "reflection": {
+   "time": null,
+   "questions": 0,
+   "written_7d": 0,
+   "skipped_7d": 0
+  }
+ }
+}

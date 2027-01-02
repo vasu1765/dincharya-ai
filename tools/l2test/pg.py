@@ -88,10 +88,24 @@ def m10_files():
         "e0045_00_cards.sql", "e0045_01_reveal_receipts.sql", "e0046_00_yesterday.sql", "e0047_00_routine_steps.sql"))]
 
 
+def r1_files():
+    """Messages are recognized by themselves, not by Telegram's number."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/poll_order", "MANIFEST.sha256", ("e0048_00_poll_order.sql",))]
+
+
+def m11_files():
+    """The reads of the app's service."""
+    from tools.uat.isolated.environment import pinned_files
+    return [REPO / path for path, _ in pinned_files(REPO, "database/experimental/m11", "MANIFEST.sha256", ("e0049_00_reader.sql",))]
+
+
 class Postgres:
-    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, m10=False):
-        self.m10 = m10
-        self.m9 = m9 or m10
+    def __init__(self, learning=False, m4=False, m5=False, m6=False, m7=False, m8=False, m9=False, m10=False, r1=False, m11=False):
+        self.m11 = m11
+        self.r1 = r1 or m11
+        self.m10 = m10 or self.r1
+        self.m9 = m9 or self.m10
         self.m8 = m8 or self.m9
         self.m7 = m7 or self.m8
         self.m6 = m6 or self.m7
@@ -160,7 +174,7 @@ class Postgres:
         return (migration_files() + (learning_files() if self.learning else []) + (m4_files() if self.m4 else [])
                 + (m5_files() if self.m5 else []) + (m6_files() if self.m6 else []) + (m7_files() if self.m7 else [])
                 + (m8_files() if self.m8 else []) + (m9_files() if self.m9 else [])
-                + (m10_files() if self.m10 else []))
+                + (m10_files() if self.m10 else []) + (r1_files() if self.r1 else []) + (m11_files() if self.m11 else []))
 
     def connect(self, role="postgres", pw=None, **kw):
         import psycopg

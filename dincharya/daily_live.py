@@ -157,6 +157,8 @@ class DailyTelegram:
                 time.sleep(min(0.2,max(0,deadline-time.monotonic())))
             if self.stopped():
                 raise NotSent("Transport stopped")
+            if n and body.get("limit",1)>1:
+                body=dict(body,offset=0)        # the laptop may have slept in between: a repeated look confirms nothing
             try:
                 with operation_diagnostic(operation or method,report_success=method!="getUpdates" or n>0):
                     return self._request(method,body)
@@ -188,8 +190,8 @@ class DailyTelegram:
             raise ValueError("Dedicated bot identity mismatch")
         self.verified=True
 
-    def poll(self,offset):
-        return self._call("getUpdates",dict(offset=offset,limit=1,timeout=1,
+    def poll(self,offset,*,limit=1):
+        return self._call("getUpdates",dict(offset=offset,limit=limit,timeout=1,
                           allowed_updates=["message","callback_query"]))["result"]
 
     def outbound(self,method,body,kind):
@@ -538,6 +540,9 @@ class LiveReview(AnswerButtons,PersonalReview):
         def reply(text):
             return self.reply(request,text)
 
+        def answered(text,about=None):
+            return self.answer(request,text,about)
+
         text=m.get("text")
         if not isinstance(text,str):
             for field,name in MEDIA.items():
@@ -597,7 +602,7 @@ class LiveReview(AnswerButtons,PersonalReview):
                     options=[(name,begin+answer) for name,answer in meant.options]
                     width=3 if all(len(name)<=8 for name,_ in options) else 1
                     return self.ask(request,meant.reply,ui.rows_of(options,width),now,[(begin+first,last) for first,last in meant.templates])
-                return reply(meant.reply)
+                return (answered if meant.answer else reply)(meant.reply)
             if meant is not None and not (begin and meant.text.startswith("/")):
                 text,u=begin+meant.text,{**u,"preview_note":meant.note,"only_sun":meant.only_sun}
                 m={**m,"text":text}                      # a later "make it 8" changes what was understood
@@ -740,9 +745,9 @@ class LiveReview(AnswerButtons,PersonalReview):
             from dincharya.preference_review import reply_language
             choice = " ".join(lower.split()[1:])
             if choice == "held":
-                return reply(HELD_HELP)
+                return answered(HELD_HELP)
             if re.search(r"lunar|tithi|paksha|purnimanta|amanta|adhika", choice):
-                return reply(LUNAR_HELP)
+                return answered(LUNAR_HELP)
             language = choice or reply_language(self)
             language = {"hindi": "hi", "हिंदी": "hi", "हिन्दी": "hi"}.get(language, language)
             on = []
@@ -756,20 +761,20 @@ class LiveReview(AnswerButtons,PersonalReview):
                 on.append("vittiya")
             if language in HELP_MORE:
                 text = HINDI_HELP if language == "hi" else HINGLISH_HELP
-                return reply(text + "\n" * bool(on) + "".join("\n" + HELP_MORE[language][name] for name in on))
+                return answered(text + "\n" * bool(on) + "".join("\n" + HELP_MORE[language][name] for name in on))
             from dincharya import arogya as routines, chintan as reflection, vittiya as bills
             from dincharya.adhyayan import gateway as learning
             lines = {"study": learning.HELP, "cards": learning.CARDS_HELP, "arogya": routines.HELP, "steps": routines.STEPS_HELP,
                      "chintan": reflection.HELP, "vittiya": bills.HELP}
-            return reply(EXAMPLES + "".join(lines[name] for name in on))
+            return answered(EXAMPLES + "".join(lines[name] for name in on))
         if lower=="/date":
-            return reply(f"{day:%A, %d %B %Y} · IST")
+            return answered(f"{day:%A, %d %B %Y} · IST",f"calendar/day/{day}")
         if lower=="/observance" or lower.startswith("/observance "):
             from dincharya.daily_observance import observance_reply
-            return reply(observance_reply(text,day))
+            return answered(observance_reply(text,day))
         if lower.split(maxsplit=1)[:1]==["/tithi"]:
             from dincharya.lunar_dates import lunar_dates
-            return reply(lunar_dates(self.conn,self.owner,self.bot,text,now.astimezone(IST)))
+            return answered(lunar_dates(self.conn,self.owner,self.bot,text,now.astimezone(IST)))
         if lower=="/held":
             router=getattr(self,"conflict_router",None)
             if router is None:
@@ -793,40 +798,40 @@ class LiveReview(AnswerButtons,PersonalReview):
             from dincharya.reliability import status_lines
             held=(status_lines(self,now) if self.reliable else
                   f"Reminders that may not have arrived: {uncertain}\nReplies Telegram did not confirm: {unsettled}")
-            return reply(f"Reminders waiting to be sent: {pending}\n{held}\nDates on hold because of an overlap: {conflicts}"
-                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health)
+            return answered(f"Reminders waiting to be sent: {pending}\n{held}\nDates on hold because of an overlap: {conflicts}"
+                         +("\nOpen /held to answer about them." if conflicts else "")+self.projection_note()+self.daily_notice_note()+health,"settings/status")
         if re.match(r"/(?:day|free|next|clashes|why)(?:\s|$)",lower):
-            return reply(self.calendar_answer(text,now))
+            return answered(self.calendar_answer(text,now),self.calendar_screen(text))
         if lower=="/yesterday":
             from dincharya.daily_queries import yesterday
             if self.conn.execute("SELECT to_regprocedure('beta.yesterday(bigint,bigint)') IS NOT NULL").fetchone() != (True,):
                 return reply("Yesterday’s schedule is unavailable on this version.")
             rows=self.conn.execute("SELECT * FROM beta.yesterday(%s,%s)",(self.owner,self.bot)).fetchall()
-            return reply(yesterday(rows, now))
+            return answered(yesterday(rows, now),f"calendar/day/{day-timedelta(days=1)}")
         if lower in ("/today","/tomorrow","/upcoming"):
             first=day+timedelta(days=lower=="/tomorrow")
             if lower=="/upcoming":
                 rows,more=self.week_rows(first)
-                return reply(agenda(rows,now,lower,more))
+                return answered(agenda(rows,now,lower,more),f"calendar/week/{day}")
             rows=self.conn.execute(
                 "SELECT * FROM beta.ui_agenda_v2(%s,%s,%s,%s,%s)",
                 (self.owner,self.bot,first,first,lower=="/today")).fetchall()
             note=self.study.agenda_note(now) if getattr(self,"study",None) is not None and lower=="/today" else ""
-            return reply(agenda(rows,now,lower)+note)
+            return answered(agenda(rows,now,lower)+note,f"calendar/day/{first}")
         if lower=="/details":
             return reply("Put /details before a Panchang question, for example: /details What was the tithi on 15 August 1947?")
         detail=re.fullmatch(r"/rule ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})",lower)
         if detail:
             summary=self.labelled_gregorian_summary(UUID(detail[1])) if getattr(self,"gregorian_recurrence",False) else ""
-            return reply(f"{summary}\nID: {detail[1]}\nSkip or move one date: /skip-occurrence or /move-occurrence" if summary else
-                         "No active schedule with that ID has more details. Open /rules.")
+            return answered(f"{summary}\nID: {detail[1]}\nSkip or move one date: /skip-occurrence or /move-occurrence" if summary else
+                            "No active schedule with that ID has more details. Open /rules.",f"schedule/{detail[1]}" if summary else "calendar/schedules")
         listed=(re.fullmatch(r"/rules()(?:\s+([1-9]|1[0-7]))?",lower)
                 or re.fullmatch(r"/rules\s+(.{1,80}?)(?:\s+([1-9]|1[0-7]))?",lower))
         if listed and listed[1]!="paused":
             return self.rules_command(request,listed[1],int(listed[2] or 1),now)
         paused=re.fullmatch(r"(?:/paused|/rules\s+paused)(?:\s+([1-9]|1[0-7]))?",lower)
         if paused and getattr(self,"conflict_router",None) is None:
-            return reply("You have no paused schedules.")
+            return answered("You have no paused schedules.","calendar/schedules")
         if paused:
             return self.paused_rule_page(request,int(paused[1] or 1),now)
         edit=getattr(self,"rule_edit",None)
@@ -944,10 +949,11 @@ class LiveReview(AnswerButtons,PersonalReview):
                     self.context=None
                     self.pending_intent=None
                     result=self.calendar_request(q,text.startswith("/details "))
+                    about=(asked:=re.search(r"\d{4}-\d\d-\d\d",q)) and f"calendar/day/{asked[0]}"
                     if isinstance(result,str):
-                        return reply(result)
+                        return answered(result,about)
                     said="\n".join(result["text"].split("\n")[:2]) if u.get("only_sun") else result["text"]      # the date and the sun times
-                    answer=reply(u.get("preview_note","")+said)
+                    answer=answered(u.get("preview_note","")+said,about)
                     if result.get("context"):
                         self.context=(now.timestamp()+900,result["context"])
                     return answer
@@ -987,7 +993,7 @@ class LiveReview(AnswerButtons,PersonalReview):
             keyboard.append(buttons)
         text=fit_rule_page(header,entries,[f"\nNext page: /rules {words+' ' if words else ''}{page+1}"] if page<pages else [])
         if text is None:
-            return self.reply(request,"This page is too long to show. Ask for one schedule by name, for example /rules yoga.")
+            return self.answer(request,"This page is too long to show. Ask for one schedule by name, for example /rules yoga.","calendar/schedules")
         return self.send_rules(request,text,keyboard,actions)
 
     def send_rules(self,request,text,keyboard,actions):
@@ -998,17 +1004,20 @@ class LiveReview(AnswerButtons,PersonalReview):
             self.rule_actions={token:(message,*action) for token,action in actions.items()}
         return "rules"
 
+    def is_lunar(self,rule):
+        return self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()==(True,)
+
     def paused_rule_page(self,request,page,now):
         from uuid import uuid4
 
         rows=self.conn.execute("SELECT * FROM beta.ui_paused_conflict_rules(%s,%s,%s)",
                                (self.owner,self.bot,page)).fetchall()
         if not rows:
-            return self.reply(request,"You have no paused schedules." if page==1 else "No more paused schedules.")
+            return self.answer(request,"You have no paused schedules." if page==1 else "No more paused schedules.","calendar/schedules")
         actions={}
         keyboard=[]
         for rule,revision,title in rows:
-            lunar=self.conn.execute("SELECT beta.ui_is_lunar(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()==(True,)
+            lunar=self.is_lunar(rule)
             line=[]
             for action in ("cancel",) if lunar else ("resume","cancel"):    # a paused lunar schedule cannot start again
                 token=f"rule/{uuid4()}"
@@ -1121,16 +1130,6 @@ class LiveReview(AnswerButtons,PersonalReview):
 
     def legacy_conflict_heading(self,proposal):
         return self.gregorian_summary(proposal) if getattr(self,"gregorian_recurrence",False) else ""
-
-    def gregorian_summary(self,rule,clock=None):
-        found=self.gregorian_rule(rule)
-        return found.summary(clock) if found is not None else ""
-
-    def gregorian_rule(self,rule):
-        from dincharya.gregorian import GregorianRecurrence
-
-        spec,=self.conn.execute("SELECT beta.ui_gregorian_spec(%s,%s,%s)",(self.owner,self.bot,rule)).fetchone()
-        return GregorianRecurrence.from_payload(spec) if spec is not None else None
 
     def send_unified_notice(self):
         router=getattr(self,"conflict_router",None)
@@ -1945,6 +1944,15 @@ def run(root,revision,host,*,recovery=None):
             review.chintan=Chintan(review)
         review.configure_vittiya()
         reliability.configure(review)
+        from dincharya.telegram_cursor import Queue
+        queue=Queue(gateway,a.owner,a.bot,gate) if review.reliable and Queue.installed(gateway) else None
+
+        def finished(update):
+            if queue is None:
+                gate("ack",update+1)
+            else:
+                queue.ack(update)
+
         review.tg=tg
         reliability.resume_pause(review,time.monotonic())
         review.host_status,review.approval_end=root/"host-status.json",a.end
@@ -2013,12 +2021,14 @@ def run(root,revision,host,*,recovery=None):
                     if not review.reliable:
                         raise
                     reliability.unconfirmed(review,original["update_id"],error)
-                gate("ack",original["update_id"]+1)
+                finished(original["update_id"])
                 pending=None
                 continue
-            batch=tg.poll(offset)
+            batch=queue.poll(tg,offset) if queue else tg.poll(offset)
             if stopped():
                 return
+            if batch is None:
+                continue
             if not isinstance(batch,list) or len(batch)>1:
                 raise ValueError("Unexpected polling batch")
             gap=reliability.looked(review,not batch)
@@ -2036,7 +2046,7 @@ def run(root,revision,host,*,recovery=None):
                     reliability.unconfirmed(review,update["update_id"],error)
                     pending=None
                 if pending is None:
-                    gate("ack",update["update_id"]+1)
+                    finished(update["update_id"])
 
 
 def main(argv=None):

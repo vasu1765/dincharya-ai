@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of ui/dashboard, ui/calendar and ui/assistant. Names are shared with the other files of this folder. -->
+<resources>
+    <plurals name="reminders_unsure">
+        <item quantity="one">%1$d reminder may not have arrived</item>
+        <item quantity="other">%1$d reminders may not have arrived</item>
+    </plurals>
+    <plurals name="dates_on_hold">
+        <item quantity="one">%1$d date on hold</item>
+        <item quantity="other">%1$d dates on hold</item>
+    </plurals>
+    <string name="approval_ends">Approval ends on %1$s</string>
+    <string name="approval_ended">Approval ended on %1$s</string>
+    <string name="reminders_stopped">Reminders are stopped. See Settings.</string>
+    <string name="no_appointments_today">No appointments today.</string>
+    <string name="no_list_today">No saved list for today.</string>
+    <string name="more_appointments">More appointments exist.</string>
+    <string name="all_of_today">All appointments of today</string>
+    <string name="reminders_not_read">Reminder status: not read yet</string>
+    <string name="indian_time">Indian time</string>
+    <string name="tithi_from">%1$s from %2$s</string>
+    <string name="tithi_begins">%1$s begins at %2$s</string>
+    <string name="next_topic_is">next topic %1$s</string>
+    <string name="skipped_date">skipped</string>
+    <string name="day_before">Day before</string>
+    <string name="day_after">Day after</string>
+    <string name="week_before">Week before</string>
+    <string name="week_after">Week after</string>
+    <string name="month_before">Month before</string>
+    <string name="month_after">Month after</string>
+    <string name="this_week">this week</string>
+    <string name="no_appointments">No appointments.</string>
+    <string name="not_planned_yet">Not planned yet. Dates are planned until %1$s.</string>
+    <string name="none_before_2020">No appointments are kept from before 2020.</string>
+    <string name="appointments_not_saved">The appointments of these days were not saved on the phone.</string>
+    <string name="lunar_dates">Lunar dates and festivals</string>
+    <string name="checked_for">checked date for %1$s</string>
+    <string name="no_festival_dates">No checked festival dates for %1$d.</string>
+    <string name="tithi_unsure">Tithi uncertain</string>
+    <string name="tithi_too_close">changes too close to sunrise</string>
+    <string name="purnimanta">Purnimanta</string>
+    <string name="amanta">Amanta</string>
+    <string name="adhika_month">Adhika %1$s</string>
+    <string name="lunar_month_unsure">Lunar month uncertain</string>
+    <string name="delhi">Delhi</string>
+    <string name="new_delhi">New Delhi</string>
+    <string name="find_title">Find by title</string>
+    <string name="group_this_week">This week</string>
+    <string name="group_later">Later</string>
+    <string name="paused">Paused</string>
+    <string name="no_date_yet">No date planned yet</string>
+    <string name="at_start">at start</string>
+    <string name="time_before">%1$s before</string>
+    <plurals name="days_long">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="no_reminder">no reminder</string>
+    <string name="next_date">Next %1$s</string>
+    <string name="last_known_date">Last known date: %1$s</string>
+    <string name="no_schedules">No schedules yet.</string>
+    <string name="no_such_title">No title contains “%1$s”.</string>
+    <string name="more_schedules">More schedules exist.</string>
+    <string name="schedule_gone">This schedule was changed or cancelled.</string>
+    <string name="fact_next">Next</string>
+    <string name="fact_length">Length</string>
+    <string name="fact_reminders">Reminders</string>
+    <string name="fact_yesterday">Yesterday</string>
+    <string name="all_sent">all sent</string>
+    <string name="both_sent">both sent</string>
+    <string name="state_planned">planned</string>
+    <string name="state_sent">sent</string>
+    <string name="state_unconfirmed">may not have arrived</string>
+    <string name="state_failed">failed</string>
+    <string name="state_missed">missed</string>
+    <string name="state_cancelled">cancelled</string>
+    <string name="state_unsettled">not finished yet</string>
+    <string name="state_other">unknown</string>
+    <string name="changed_dates">Changed dates</string>
+    <string name="time_instead">at %1$s instead of %2$s</string>
+    <string name="dates_not_known">Yesterday and changed dates are not available now.</string>
+    <string name="use_rules">To change, pause or cancel it, use /rules in Telegram.</string>
+    <string name="days_this_week">%1$s: %2$d of %3$d days this week</string>
+    <string name="days_last_week">%1$s: %2$d of %3$d days last week</string>
+    <string name="bill_open">%1$s: open since %2$s</string>
+    <string name="bill_due">%1$s: due %2$s</string>
+    <string name="ask_intro">Ask about a day, the Panchang, your schedules, routines or bills. Nothing can be changed here yet.</string>
+    <string name="examples">Examples</string>
+    <string name="ask_today">What do I have today?</string>
+    <string name="ask_yesterday">What did I have yesterday?</string>
+    <string name="ask_tithi">What is the Tithi today?</string>
+    <string name="ask_festivals">Which festivals are coming?</string>
+    <string name="ask_routine">How often did I do %1$s this week?</string>
+    <string name="ask_bills">Which bills are open?</string>
+    <string name="open_named">Open %1$s</string>
+    <string name="open_week_of">Open the week of %1$s</string>
+    <string name="open_schedule">Open the schedule</string>
+    <string name="question_kept_error">No answer could be read. Your question is still here.</string>
+    <string name="question_kept_calendar">The Panchang is not available now. Your question is still here.</string>
+    <string-array name="lunar_months">
+        <item>Chaitra</item>
+        <item>Vaishakha</item>
+        <item>Jyeshtha</item>
+        <item>Ashadha</item>
+        <item>Shravana</item>
+        <item>Bhadrapada</item>
+        <item>Ashwina</item>
+        <item>Kartika</item>
+        <item>Margashirsha</item>
+        <item>Pausha</item>
+        <item>Magha</item>
+        <item>Phalguna</item>
+    </string-array>
+</resources>
