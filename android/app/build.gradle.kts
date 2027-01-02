@@ -15,9 +15,12 @@ android {
         versionName = "0.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Two apps beside each other on the phone: debug is the owner's own app with real data, lab is the one that tests and agents use.
     buildTypes {
         debug { applicationIdSuffix = ".dev" }
+        create("lab") { initWith(getByName("debug")); applicationIdSuffix = ".test" }
     }
+    testBuildType = "lab"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -25,7 +28,16 @@ android {
     buildFeatures { compose = true }
     // build.py puts tests/fixtures/api-v1 of the repository here: the same examples as the Python tests.
     // In the debug app, for local tests, previews and the phone; never in the app the owner uses daily.
-    sourceSets.named("debug") { resources.directories.add("../fixtures") }
+    sourceSets.named("debug") {
+        resources.directories.add("../fixtures")
+        res.directories.add("src/personal/res")                          // its name
+    }
+    sourceSets.named("lab") {                                             // the same as debug, with its own name and icon in src/lab/res
+        kotlin.directories.add("src/debug/java")
+        res.directories.add("src/debug/res")
+        resources.directories.add("../fixtures")
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+    }
 
     testOptions.unitTests {
         isIncludeAndroidResources = true
@@ -46,7 +58,7 @@ android {
     }
 }
 
-// Only the debug app app.dincharya.dev exists in M11; the personal app and its key belong to the release milestone.
+// Only app.dincharya.dev and app.dincharya.test exist; the release app and its key belong to the release milestone.
 androidComponents {
     beforeVariants(selector().withBuildType("release")) { it.enable = false }
 }
@@ -62,6 +74,7 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
     debugImplementation(libs.compose.ui.test.manifest)
+    "labImplementation"(libs.compose.ui.test.manifest)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

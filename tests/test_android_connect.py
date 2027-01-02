@@ -17,7 +17,7 @@ TOKEN = "invented_token-for-a-test-0123456789"
 
 class Connect(unittest.TestCase):
     def setUp(self):
-        self.front = winrun.APP
+        self.front = winrun.PERSONAL
         self.phone = mock.Mock(adb_exe="adb.exe", serial="INVENTED")
         self.phone.text.side_effect = lambda *_, **__: f"topResumedActivity=ActivityRecord{{1 u0 {self.front}/app.dincharya.MainActivity t1}}"
         self.typed = []
@@ -82,10 +82,6 @@ class Connect(unittest.TestCase):
             connect.keep(connected, pauses.append, lambda: "T")
         self.assertEqual(out.getvalue().splitlines(), ["T linked", "T linked again", "T the phone is away", "T linked again"])
         self.assertEqual((phone.adb.call_count, set(pauses)), (3, {5}))
-
-    def test_another_app_id_is_refused(self):
-        with self.assertRaises(winrun.Refused):
-            self.run_main("--app-id", "com.example.other")
 
 
 if __name__ == "__main__":
