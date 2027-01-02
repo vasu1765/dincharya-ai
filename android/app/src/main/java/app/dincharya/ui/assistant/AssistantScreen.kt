@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -25,8 +26,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dincharya.R
 import app.dincharya.change.Change
 import app.dincharya.change.Changes
+import app.dincharya.change.Ended
 import app.dincharya.change.Work
 import app.dincharya.change.changes
+import app.dincharya.change.ended
 import app.dincharya.core.now
 import app.dincharya.data.AppData
 import app.dincharya.data.Problem
@@ -39,6 +42,7 @@ import app.dincharya.ui.Routes
 import app.dincharya.ui.areas.hidingAmounts
 import app.dincharya.ui.change.After
 import app.dincharya.ui.change.CheckBlock
+import app.dincharya.ui.change.EdgeLink
 import app.dincharya.ui.change.hasCheck
 import app.dincharya.ui.components.AnswerActions
 import app.dincharya.ui.components.AnswerBlock
@@ -55,7 +59,6 @@ import app.dincharya.ui.components.ErrorLine
 import app.dincharya.ui.components.ExampleChips
 import app.dincharya.ui.components.Exchange
 import app.dincharya.ui.components.LinkBlock
-import app.dincharya.ui.components.LinkRow
 import app.dincharya.ui.components.Part
 import app.dincharya.ui.components.PartTopBar
 import app.dincharya.ui.components.Screen
@@ -76,21 +79,22 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** What is typed and what is on its way. It lives as long as the entry of the bar, also while another screen is open. */
 /** The laptop takes a change only as one line. */
 private fun String.oneLine() = trim().replace(Regex("\\s+"), " ")
 
-internal class AssistantModel(private val data: AppData, changes: Changes, handle: SavedStateHandle, text: String?) : ViewModel() {
+/** What is typed and what is on its way. It lives as long as the entry of the bar, also while another screen is open. */
+internal class AssistantModel(private val data: AppData, private val changes: Changes, handle: SavedStateHandle, text: String?) : ViewModel() {
     private val repository = data.repository
     private val clock = data.clock
 
     /** Only the newest wish to change something is open. */
-    val change = Change(changes, viewModelScope, clock, handle) { repository.refresh() }
+    val change: Change = Change(changes, viewModelScope, clock, handle, onCheck = { id -> changing?.let { changes.checks[it] = id } }) { repository.refresh() }
     var changing by mutableStateOf<Long?>(null)
         private set
 
-    /** How the earlier ones ended: the sentence of the laptop, or null for not saved. */
-    val ended = mutableStateMapOf<Long, String?>()
+    /** What the laptop said when an earlier one was saved here. */
+    val said = mutableStateMapOf<Long, String>()
+    private val closed = mutableStateMapOf<Long, Ended>()                // by a tap here, before the laptop can say it
 
     class Question(val id: String, val text: String, val asked: LocalDateTime) { internal var job: Job? = null }
 
@@ -118,8 +122,9 @@ internal class AssistantModel(private val data: AppData, changes: Changes, handl
     }
 
     /** The laptop reads the sentence again, now as a change, and answers with its preview. */
-    private fun begin(exchange: app.dincharya.data.Exchange) {
+    fun begin(exchange: app.dincharya.data.Exchange) {
         if (changing != exchange.id) settle()                            // trying again keeps its id
+        closed -= exchange.id
         changing = exchange.id
         change.start("text.send", buildJsonObject { put("text", exchange.reply.text.oneLine()) }, exchange.reply.text)
     }
@@ -129,12 +134,16 @@ internal class AssistantModel(private val data: AppData, changes: Changes, handl
 
     private fun settle() {
         val id = changing ?: return
-        ended[id] = change.state.saved?.text
-        if (change.state.preview != null) change.decline() else change.clear()
+        change.state.saved?.let { said[id] = it.text }
+        if (change.state.preview != null) { closed[id] = Ended.Superseded; change.decline() } else change.clear()
     }
 
-    fun declined() { changing?.let { ended[it] = null }; changing = null }
-    fun tryAgain() { changing?.let { id -> repository.conversation.value.find { it.id == id } }?.let { begin(it) } }
+    fun declined() { changing?.let { closed[it] = Ended.Declined }; changing = null }
+
+    /** How an earlier one ended. Null: the laptop does not say it now. */
+    suspend fun ended(id: Long): Ended? = closed[id] ?: changes.checks[id]?.let { changes.calls.ended(it) ?: return null } ?: Ended.Open
+    fun exchange(id: Long) = repository.conversation.value.find { it.id == id }
+    fun tryAgain() { changing?.let(::exchange)?.let { begin(it) } }
 
     fun sendField() { val text = field; field = ""; send(text) }
 
@@ -220,14 +229,33 @@ fun AssistantScreen(data: AppData, nav: Navigator, text: String?) {
 /** The check in the conversation. An earlier one only says how it ended. */
 @Composable
 private fun ChangeAnswer(model: AssistantModel, id: Long, hide: Boolean, today: LocalDate, nav: Navigator) {
+    if (model.changing != id) return Earlier(model, id, hide)
     val change = model.change
-    if (model.changing != id) return AppText(
-        if (id !in model.ended) stringResource(R.string.change_open_elsewhere) else model.ended[id]?.hidingAmounts(hide) ?: stringResource(R.string.change_not_saved),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
     val state = change.state
     CheckBlock(change, hide, today, After(onSchedule = { nav.open(Routes.schedule(it)) }, onDecline = model::declined))
-    if (!state.hasCheck && state.work == Work.Idle && state.trouble != null) LinkRow(stringResource(R.string.try_again), model::tryAgain)
+    if (!state.hasCheck && state.work == Work.Idle && state.trouble != null) EdgeLink(stringResource(R.string.try_again), model::tryAgain)
+}
+
+/** What became of a check that stands above: the laptop knows it, also when it was answered in Telegram. */
+@Composable
+private fun Earlier(model: AssistantModel, id: Long, hide: Boolean) {
+    val exchange = model.exchange(id) ?: return
+    model.said[id]?.let { return AppText(it.hidingAmounts(hide), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    val (known, ended) = produceState<Pair<Boolean, Ended?>>(false to null, id, model.changing) { value = true to model.ended(id) }.value
+    if (!known) return
+    AppText(
+        when (ended) {
+            Ended.Saved -> stringResource(R.string.closed_saved, exchange.question.hidingAmounts(hide))
+            Ended.Declined -> stringResource(R.string.closed_declined)
+            Ended.Expired -> stringResource(R.string.closed_expired)
+            Ended.Changed -> stringResource(R.string.closed_changed)
+            Ended.Superseded -> stringResource(R.string.closed_superseded)
+            Ended.Open -> stringResource(R.string.closed_open)
+            null -> stringResource(R.string.closed_unknown)
+        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (ended != null && ended != Ended.Saved && ended != Ended.Superseded) EdgeLink(stringResource(R.string.check_again)) { model.begin(exchange) }
 }
 
 /** One answer of the laptop as the kinds of block that the conversation can show. */

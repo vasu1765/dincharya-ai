@@ -38,13 +38,18 @@ import app.dincharya.change.PhoneReminders
 import app.dincharya.change.RemindersState
 import app.dincharya.change.Unfinished
 import app.dincharya.change.Unsent
+import app.dincharya.core.now
 import app.dincharya.data.Action
 import app.dincharya.data.AppData
+import app.dincharya.data.Exchange
 import app.dincharya.data.FakeCalls
 import app.dincharya.data.FakeCalls.Companion.done
 import app.dincharya.data.FakeCalls.Companion.preview
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
+import app.dincharya.data.Loaded
+import app.dincharya.data.Reply
+import app.dincharya.data.ReplyKind
 import app.dincharya.data.Repository
 import app.dincharya.data.ScheduleKind
 import app.dincharya.data.apiJson
@@ -79,6 +84,13 @@ internal fun changeable(base: March = March()): Repository = object : Repository
                 if (one.kind == ScheduleKind.Lunar) """{"kind":"lunar_monthly","tithi":11,"paksha":"shukla"}""" else """{"kind":"weekly","weekdays":[1,3,4,6],"from":"2027-03-01"}""",
             ).jsonObject)
         }))
+    }
+    private val talk = MutableStateFlow(emptyList<Exchange>())
+    override val conversation = talk
+    override suspend fun ask(question: String): Loaded<Reply> {
+        val reply = Reply(ReplyKind.Change, question, null, app.dincharya.data.Language.En, emptyList(), null)
+        talk.value += Exchange(talk.value.size + 1L, base.clock.now(), question, reply)
+        return Loaded(reply, base.clock.now())
     }
     override fun settings() = base.settings().map { it.copy(data = it.data!!.copy(revision = 4, twoDays = "first")) }
 }
@@ -201,6 +213,8 @@ class ChangeScreensTest {
         compose.onNodeWithText("Repeats").performClick(); press("Every week")
         compose.onNodeWithContentDescription("Monday").performClick(); compose.onNodeWithContentDescription("Thursday").performClick()
         compose.onNodeWithContentDescription("More: Every week").performScrollTo().performClick(); says("Every 2 weeks")
+        val days = listOf("Monday", "Sunday").map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.center.y }
+        assertEquals(days[0], days[1], 1f)                               // all seven in one row
         press("Done"); says("Every 2 weeks, Mon, Thu"); says("next possible date")
         compose.onNodeWithText("Repeats").performClick(); press("On a lunar day"); press("Shukla"); far("11 · Shukla Ekadashi").performClick()
         compose.onNodeWithText("11 · Shukla Ekadashi").assertIsSelected()
@@ -212,11 +226,11 @@ class ChangeScreensTest {
     fun `overlaps are all listed before Save anyway`() {
         form()
         val two = (1..2).joinToString(",", "[", "]") { """{"title":"Call $it","starts":"2027-03-05T16:1$it:00+05:30","ends":"2027-03-05T16:40:00+05:30","new_starts":"2027-03-05T16:00:00+05:30"}""" }
-        laptop.next += done(preview("create", "Dentist", null, overlaps = two))
+        laptop.next += done(preview("create", "Dentist", FakeCalls.DENTIST, overlaps = two))
         field.performTextInput("Dentist"); press("Preview")
         says("At the same time"); says("Fri, 5 Mar, 4:11 PM to 4:40 PM, Call 1"); says("Call 2"); silent("Confirm")
         far("Change the time").performClick(); field.assertTextContains("Dentist")
-        laptop.next += done(preview("create", "Dentist", null, overlaps = two)); press("Preview")
+        laptop.next += done(preview("create", "Dentist", FakeCalls.DENTIST, overlaps = two)); press("Preview")
         far("Save anyway").performClick(); says("It is saved.")
     }
 
@@ -242,16 +256,16 @@ class ChangeScreensTest {
         schedule()
         list("This date: Thu, 4 Mar"); list("Skip it"); compose.onNodeWithText("Skip it", substring = true).performClick()
         laptop.sent.single().let { assertEquals("date.skip", it.kind); it.same("""{"schedule_id":"Walk","starts":"2027-03-04T17:30:00+05:30"}""") }
-        says("Skip Walk once"); press("Don’t save"); list("All dates"); list("Pause")
+        says("Skip Walk once"); says("All other dates stay."); press("Don’t save"); list("All dates"); list("Pause")
         compose.onNodeWithText("Pause", substring = true).performClick(); laptop.sent.last().same("""{"schedule_id":"Walk","revision":1}""")
-        says("Pause Walk")
+        says("Pause Walk"); says("until you start it again"); says("Every Mon, Wed, Thu and Sat at 5:30 PM"); silent("The text of the bot")
     }
 
     @Test
     fun `cancelling is asked, and then the schedule is left`() {
         schedule()
         list("Cancel the schedule"); compose.onNodeWithText("Cancel the schedule", substring = true).performClick()
-        says("Cancel Walk?"); says("Keep it")
+        says("Cancel Walk?"); says("Keep it"); says("Every Mon, Wed, Thu and Sat at 5:30 PM"); says("All dates from now on end, and no more reminders come. What was before stays in the history.")
         laptop.next += done("""{"type":"saved","outcome":"cancelled","schedule_id":"Walk","text":"Walk is cancelled."}""")
         press("Cancel the schedule"); says("Walk is cancelled."); silent("Open the schedule"); press("Close"); assertEquals(1, nav.backs)
     }
@@ -279,7 +293,7 @@ class ChangeScreensTest {
     @Test
     fun `a saved change reaches the other id of the schedule`() {
         schedule()
-        list("Pause"); compose.onNodeWithText("Pause", substring = true).performClick(); press("Confirm")
+        list("Pause"); compose.onNodeWithText("Pause", substring = true).performClick(); laptop.next += done(FakeCalls.SAVED); press("Confirm")
         press("Open the schedule"); assertEquals(listOf("schedule/Dentist"), nav.replaced)
     }
 

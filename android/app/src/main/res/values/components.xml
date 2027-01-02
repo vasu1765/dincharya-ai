@@ -89,7 +89,7 @@
     <string name="update_app">Update the app to see this.</string>
     <string name="no_answer_yet">No answer yet.</string>
     <string name="question_kept">No connection to the laptop. Your question is still here.</string>
-    <string name="ask_hint">Ask about your days</string>
+    <string name="ask_hint">Ask or write a change</string>
     <string name="send">Send</string>
     <string name="for_example">For example</string>
     <string name="appearance">Appearance</string>

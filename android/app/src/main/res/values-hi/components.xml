@@ -89,7 +89,7 @@
     <string name="update_app">इसे देखने के लिए ऐप अपडेट करें।</string>
     <string name="no_answer_yet">अभी कोई जवाब नहीं।</string>
     <string name="question_kept">लैपटॉप से कनेक्शन नहीं है। आपका सवाल यहीं है।</string>
-    <string name="ask_hint">अपने दिनों के बारे में पूछें</string>
+    <string name="ask_hint">पूछें या बदलाव लिखें</string>
     <string name="send">भेजें</string>
     <string name="for_example">जैसे</string>
     <string name="appearance">रंग</string>

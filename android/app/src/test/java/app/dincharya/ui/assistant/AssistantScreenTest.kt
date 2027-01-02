@@ -1,7 +1,10 @@
 package app.dincharya.ui.assistant
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
@@ -11,6 +14,25 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.SavedStateViewModelFactory
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.enableSavedStateHandles
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.test.core.app.ApplicationProvider
+import app.dincharya.change.Changes
+import app.dincharya.change.LocalChanges
+import app.dincharya.change.Unfinished
 import app.dincharya.core.now
 import app.dincharya.data.AppData
 import app.dincharya.data.Exchange
@@ -103,8 +125,39 @@ class AssistantScreenTest {
         says("It is saved."); silent("Don’t save"); assertEquals(1, laptop.saved.size)
         assertEquals(listOf("text.send", "preview.confirm"), laptop.sent.map { it.kind })
         ask("Move yoga to 8 AM tomorrow")                                // only the newest has buttons
-        says("Dentist: Fri, 5 Mar 2027 at 4:00 PM"); compose.onNodeWithText("Don’t save").performScrollTo().performClick()
-        says("Not saved."); assertEquals("preview.decline", laptop.sent.last().kind)
+        says("Yoga is moved."); compose.onNodeWithText("Don’t save").performScrollTo().performClick()
+        says("Not saved. “Don’t save” was pressed."); compose.onNodeWithText("Check it again").performScrollTo().performClick(); says("Not saved yet")
+    }
+
+    @Test
+    fun `an earlier check says how it ended, also when that happened in Telegram`() {
+        val laptop = FakeCalls()
+        val data = AppData(FakeRepository(), FakeConnections(), FakePhoneChoices(), exampleClock, laptop)
+        val changes = Changes(laptop, Unfinished(ApplicationProvider.getApplicationContext<android.content.Context>().getSharedPreferences("changes", 0)))
+        var visit by mutableStateOf(0)                                   // another visit has another model, as after leaving the Assistant
+        compose.show { CompositionLocalProvider(LocalChanges provides changes) { key(visit) { CompositionLocalProvider(LocalViewModelStoreOwner provides remember { Owner() }) { AssistantScreen(data, nav, null) } } } }
+        ask("Move yoga to 8 AM tomorrow")
+        says("Not saved yet")
+        for ((code, words) in listOf(
+            "saved" to "“Move yoga to 8 AM tomorrow” was saved.", "declined" to "Not saved. “Don’t save” was pressed.", "expired" to "Not saved. Nobody confirmed it within 15 minutes.",
+            "changed" to "Not saved. It was changed in the meantime.", "superseded" to "Not saved. A newer one took its place.",
+        )) { laptop.closed[laptop.sent.first().id] = code; visit++; compose.waitForIdle(); says(words) }
+        laptop.closed.clear(); visit++; compose.waitForIdle(); says("Not saved yet.")
+        laptop.next += FakeCalls.unknown; visit++; compose.waitForIdle(); says("Without the laptop I can’t see how this ended.")
+        assertEquals(1, laptop.sent.size)
+    }
+
+    private class Owner : ViewModelStoreOwner, HasDefaultViewModelProviderFactory, SavedStateRegistryOwner {
+        private val lifecycleOwner = LifecycleRegistry(this)
+        private val saved = SavedStateRegistryController.create(this)
+        override val viewModelStore = ViewModelStore()
+        override val lifecycle: Lifecycle get() = lifecycleOwner
+        override val savedStateRegistry get() = saved.savedStateRegistry
+        override val defaultViewModelProviderFactory: ViewModelProvider.Factory = SavedStateViewModelFactory()
+        override val defaultViewModelCreationExtras: CreationExtras get() = MutableCreationExtras().also {
+            it[SAVED_STATE_REGISTRY_OWNER_KEY] = this; it[VIEW_MODEL_STORE_OWNER_KEY] = this
+        }
+        init { enableSavedStateHandles(); saved.performRestore(null) }
     }
 
     @Test

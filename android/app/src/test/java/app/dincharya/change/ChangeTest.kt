@@ -45,7 +45,7 @@ class ChangeTest {
     fun `preview, confirm, saved, and exactly the shown preview is confirmed`() = runTest {
         val one = shown()
         one.confirm(); runCurrent()
-        assertEquals("created", one.state.saved!!.outcome)
+        assertEquals("paused", one.state.saved!!.outcome)
         assertEquals(listOf("preview-1", "1", "d"), listOf("preview_id", "revision", "digest").map { laptop.sent[1].fields[it]!!.jsonPrimitive.content })
         assertEquals(1, saved); assertTrue(unfinished.list.value.isEmpty())
     }
@@ -88,7 +88,7 @@ class ChangeTest {
         assertEquals(Trouble.BotOff, one.state.trouble); assertEquals("Walk", one.state.preview!!.title); assertTrue(unfinished.list.value.isEmpty())
         advanceTimeBy(60_000); assertEquals(2, laptop.sent.size)         // never again by itself
         one.confirm(); runCurrent()
-        assertEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("created", one.state.saved!!.outcome)
+        assertEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("paused", one.state.saved!!.outcome)
     }
 
     @Test
@@ -119,7 +119,7 @@ class ChangeTest {
         one.confirm(); runCurrent(); advanceTimeBy(5_000)
         assertEquals(Trouble.Offline, one.state.trouble); assertEquals("Walk", one.state.preview!!.title)
         one.confirm(); runCurrent()
-        assertEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("created", one.state.saved!!.outcome)
+        assertEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("paused", one.state.saved!!.outcome)
     }
 
     @Test
@@ -147,7 +147,7 @@ class ChangeTest {
         one.confirm(); runCurrent()
         assertEquals(Trouble.NotRun, one.state.trouble)
         one.confirm(); runCurrent()
-        assertNotEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("created", one.state.saved!!.outcome)
+        assertNotEquals(laptop.sent[1].id, laptop.sent[2].id); assertEquals("paused", one.state.saved!!.outcome)
     }
 
     @Test

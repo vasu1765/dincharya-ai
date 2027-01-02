@@ -32,7 +32,6 @@ import app.dincharya.data.FakeCalls.Companion.done
 import app.dincharya.data.FakeCalls.Companion.preview
 import app.dincharya.data.FakeConnections
 import app.dincharya.data.FakePhoneChoices
-import app.dincharya.data.FakeRepository
 import app.dincharya.data.Repository
 import app.dincharya.ui.Language
 import app.dincharya.ui.March
@@ -40,6 +39,7 @@ import app.dincharya.ui.Recorder
 import app.dincharya.ui.assertPicture
 import app.dincharya.ui.assistant.AssistantScreen
 import app.dincharya.ui.calendar.ScheduleScreen
+import app.dincharya.ui.dashboard.TodayScreen
 import app.dincharya.ui.settings.ConnectionScreen
 import app.dincharya.ui.settings.SettingsScreen
 import app.dincharya.ui.theme.DincharyaTheme
@@ -89,9 +89,9 @@ class ChangeScreenshotTest {
     @Test @Config(qualifiers = "+h2000dp") fun monthly() { form(dark = true); press("Repeats"); press("Every month"); compose.onNodeWithContentDescription("31").performClick(); picture("repeat-monthly-dark") }
     @Test @Config(qualifiers = "+h1900dp") fun lunar() { form(); press("Repeats"); press("On a lunar day"); press("Shukla"); press("Once a year"); picture("repeat-lunar") }
     @Test fun check() { form(); type("Dentist tomorrow 4 pm"); press("Preview"); picture("check") }
-    @Test fun checkOverlaps() { form(dark = true); type("Dentist"); laptop.next += done(preview("create", "Dentist", null, overlaps = overlaps)); press("Preview"); picture("check-overlaps-dark") }
+    @Test fun checkOverlaps() { form(dark = true); type("Dentist"); laptop.next += done(preview("create", "Dentist", FakeCalls.DENTIST, overlaps = overlaps)); press("Preview"); picture("check-overlaps-dark") }
     @Test @Config(qualifiers = "+w320dp-h1500dp") fun checkLarge() {
-        form(language = Language.Hinglish, text = 2f); type("Dentist"); laptop.next += done(preview("create", "Dentist", null, overlaps = overlaps)); press("Check karein"); picture("check-200-narrow-hinglish")
+        form(language = Language.Hinglish, text = 2f); type("Dentist"); laptop.next += done(preview("create", "Dentist", FakeCalls.DENTIST, overlaps = overlaps)); press("Check karein"); picture("check-200-narrow-hinglish")
     }
     @Test fun unknown() {
         form(); type("Dentist tomorrow 4 pm"); press("Preview"); compose.waitForIdle()
@@ -99,16 +99,28 @@ class ChangeScreenshotTest {
         laptop.next += List(50) { FakeCalls.unknown }
         press("Confirm"); compose.mainClock.advanceTimeBy(500); picture("unknown")
     }
+    @Test fun question() {
+        form(); type("Dentist tomorrow at 4")
+        laptop.next += done("""{"type":"question","text":"Is that 4 AM or 4 PM?","options":[{"label":"4 AM","choice":"c1"},{"label":"4 PM","choice":"c2"}]}""")
+        press("Preview"); picture("question")
+    }
+    @Test fun mayNotRing() { reminders.state.value = reminders.state.value.copy(missing = setOf(Missing.NoPermission)); show { TodayScreen(data, nav) }; picture("today-may-not-ring") }
+    @Test fun pause() { act("Pause"); picture("pause") }
+    @Test fun skip() { act("Skip it", Language.Hindi, "इसे छोड़ें"); picture("skip-hindi") }
+    private fun act(name: String, language: Language = Language.English, words: String = name) {
+        show(language = language) { ScheduleScreen(data, nav, "Walk", OffsetDateTime.parse("2027-03-04T17:30:00+05:30")) }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText(words, substring = true)); press(words)
+    }
     @Test fun saved() { form(); type("Dentist tomorrow 4 pm"); press("Preview"); press("Confirm"); picture("saved") }
     @Test fun date() { form(); press("Date"); compose.onNode(isRoot() and hasAnyDescendant(hasText("Cancel"))).assertPicture("change-date") }
     @Test fun time() { form(); press("Time"); compose.onNode(isRoot() and hasAnyDescendant(hasText("Cancel"))).assertPicture("change-time") }
     @Test @Config(qualifiers = "+h1100dp") fun schedule() { show { ScheduleScreen(data, nav, "Walk", OffsetDateTime.parse("2027-03-04T17:30:00+05:30")) }; picture("schedule") }
-    @Test fun cancel() { laptop.next += done(preview("cancel", "Walk", null)); show(dark = true) { ScheduleScreen(data, nav, "Walk") }
+    @Test fun cancel() { show(dark = true) { ScheduleScreen(data, nav, "Walk") }
         compose.onNode(hasScrollAction()).performScrollToNode(hasText("Cancel the schedule", substring = true)); press("Cancel the schedule"); picture("cancel-dark") }
     @Test @Config(qualifiers = "+h1000dp") fun reminders() { show { RemindersScreen(data, nav) }; picture("reminders") }
     @Test @Config(qualifiers = "+w320dp-h2000dp") fun remindersLarge() { show(true, Language.Hindi, 2f) { RemindersScreen(data, nav) }; picture("reminders-200-narrow-hindi-dark") }
     @Test @Config(qualifiers = "+h1300dp") fun settings() { show { SettingsScreen(data, nav) }; picture("settings") }
     @Test fun language() { show { SettingScreen(data, nav, "language") }; picture("setting-language") }
     @Test fun connection() { show { ConnectionScreen(data, nav) }; picture("connection") }
-    @Test fun assistant() { show { AssistantScreen(data(FakeRepository()), nav, null) }; type("Move yoga to 8 AM tomorrow"); compose.onNodeWithContentDescription("Send").performClick(); picture("assistant") }
+    @Test fun assistant() { show { AssistantScreen(data, nav, null) }; type("Move yoga to 8 AM tomorrow"); compose.onNodeWithContentDescription("Send").performClick(); picture("assistant") }
 }

@@ -84,7 +84,7 @@ private fun State(data: AppData, hasToken: Boolean) {
         if (link.state.mayReturn) SecondLine(stringResource(R.string.link_tries))
     }
     val today = rememberNow(data.clock).toLocalDate()
-    FactRow(stringResource(R.string.settings_last_read), link.lastGood?.let { words().moment(it.inIndia(), today) } ?: stringResource(R.string.settings_not_yet))
+    if (link.state != LinkState.Connected || link.lastGood != null) FactRow(stringResource(R.string.settings_last_read), link.lastGood?.let { words().moment(it.inIndia(), today) } ?: stringResource(R.string.settings_not_yet))
     LinkRow(stringResource(R.string.link_check_now), data.repository::refresh)
 }
 

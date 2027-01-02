@@ -54,6 +54,9 @@ data class Version(
     val first: OffsetDateTime? = null,
     val dates: List<OffsetDateTime> = emptyList(),
     val endless: Boolean = true,
+    val repeat: JsonObject? = null,
+    /** Of a single date: `skip`, `move` and `restore`. */
+    val starts: OffsetDateTime? = null,
 )
 
 @Serializable
@@ -101,6 +104,26 @@ internal suspend fun Calls.seek(id: String): Look = when (val sent = look(id)) {
     is Sent.NotSent -> if (sent.problem == Problem.NotFound) Look.NotHandedIn(Problem.NotReachable) else Look.Unsure
     is Sent.Answered -> sent.answer.read()
     is Sent.Unknown -> Look.Unsure
+}
+
+/** How a preview ended. [Open]: it can still be confirmed. */
+enum class Ended { Open, Saved, Declined, Expired, Changed, Superseded }
+
+/** What became of the preview that the action [id] had made. Null: the laptop does not say it now. */
+internal suspend fun Calls.ended(id: String): Ended? = (look(id) as? Sent.Answered)?.answer?.let { answer ->
+    when (answer.closed) {
+        null -> when {
+            answer.state == ActionState.Waiting || answer.state == ActionState.Other -> null
+            answer.result?.get("type")?.jsonPrimitive?.content == "saved" -> Ended.Saved
+            else -> Ended.Open
+        }
+        "saved" -> Ended.Saved
+        "declined" -> Ended.Declined
+        "expired" -> Ended.Expired
+        "changed" -> Ended.Changed
+        "superseded" -> Ended.Superseded
+        else -> null
+    }
 }
 
 private fun ActionAnswer.read(): Look = try {

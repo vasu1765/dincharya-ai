@@ -41,7 +41,7 @@ internal fun RepeatPage(draft: Draft, today: LocalDate, lunar: Boolean, asked: L
         RepeatKind.No, RepeatKind.Daily, RepeatKind.Yearly -> {}
         RepeatKind.Weekly -> {
             SectionTitle(stringResource(R.string.weekdays_title))
-            MarkChips(weekdays(short = true), weekdays(short = false), { it + 1 in repeat.weekdays }, { set(repeat.copy(weekdays = repeat.weekdays.toggle(it + 1))) })
+            WeekdayMarks(weekdays(short = true), weekdays(short = false), { it + 1 in repeat.weekdays }, { set(repeat.copy(weekdays = repeat.weekdays.toggle(it + 1))) })
             Missing(asked, Needs.Weekday)
         }
         RepeatKind.Monthly -> Monthly(repeat, asked, ::set)
@@ -74,7 +74,7 @@ private fun Monthly(repeat: RepeatDraft, asked: List<Needs>, set: (RepeatDraft) 
         SectionTitle(stringResource(R.string.which_week))
         val names = NTH.map { nth(it) }
         MarkChips(names, names, { NTH[it] == repeat.nth }, { set(repeat.copy(nth = NTH[it])) })
-        MarkChips(weekdays(short = true), weekdays(short = false), { it + 1 == repeat.nthWeekday }, { set(repeat.copy(nthWeekday = it + 1)) })
+        WeekdayMarks(weekdays(short = true), weekdays(short = false), { it + 1 == repeat.nthWeekday }, { set(repeat.copy(nthWeekday = it + 1)) })
     }
 }
 

@@ -60,6 +60,8 @@ class Change(
     private val clock: Clock,
     private val handle: SavedStateHandle = SavedStateHandle(),
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    /** The id of each action that may bring a preview. */
+    private val onCheck: (String) -> Unit = {},
     private val onSaved: (Result.Saved) -> Unit = {},
 ) {
     var state by mutableStateOf(ChangeState())
@@ -119,6 +121,7 @@ class Change(
 
     private fun work(now: Action, known: Boolean = false, title: String = "") {
         action = now
+        if (!known && !now.kind.startsWith("preview.")) onCheck(now.id)
         if (now.decides && !known) changes.unfinished.add(now, title)
         show(state.copy(work = if (known) Work.Unsure else Work.Busy, trouble = null, message = null))
         scope.launch {
@@ -154,8 +157,10 @@ class Change(
     private fun finish(now: Action, next: () -> ChangeState) {
         action = null
         changes.unfinished.remove(now.id)
+        val before = state.preview
         val result = next()
         show(result)
+        if (result.preview != null && result.preview != before) onCheck(now.id)   // also a refusal can bring one
         result.saved?.let { changes.saved(); onSaved(it) }
     }
 

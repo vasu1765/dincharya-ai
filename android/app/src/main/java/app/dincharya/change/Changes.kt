@@ -27,6 +27,9 @@ class Changes(
 ) {
     internal fun inBackground(work: suspend Calls.() -> Unit) { scope.launch { calls.work() } }
 
+    /** The action that made the check of a question in the Assistant. It lives as long as the conversation: with the app. */
+    internal val checks = mutableMapOf<Long, String>()
+
     /** After each confirmed change the phone fetches its reminders again. */
     internal fun saved() = reminders.refresh()
 

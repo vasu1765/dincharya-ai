@@ -55,7 +55,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonPrimitive
 
 // The check before anything is saved: DESIGN section 4. The same block stands on its own page and in the Assistant.
 
@@ -105,8 +107,9 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
     val new = shown.after?.version()
     val facts = new != null && shown.operation in setOf("create", "change")
     if (facts) Facts(shown.before?.version(), new, hide, today)
+    val told = facts || Happens(shown, shown.before?.version(), new, today)
     // the bot's own text is always complete: without the lines above, and for an end that they do not show
-    if (!facts || !new.endless && new.dates.size != 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
+    if (!told || facts && !new.endless && new.dates.size != 1) AppText(shown.text.hidingAmounts(hide), space.padding(vertical = 6.dp))
     if (shown.overlaps.isNotEmpty()) {
         AppText(
             stringResource(R.string.overlaps_title), space.padding(top = 10.dp, bottom = 2.dp).semantics { heading() },
@@ -129,6 +132,33 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
     )
     after.onForm?.let { LinkRow(stringResource(if (shown.overlaps.isEmpty()) R.string.back_to_form else R.string.change_time), it) }
     SecondLine(stringResource(R.string.answer_until, words().moment(shown.expires.inIndia(), today)), space.padding(top = 4.dp))
+}
+
+/** What a change of a whole schedule or of one date does, in the words of the app. False: [Preview.text] has to say it. */
+@Composable
+private fun Happens(shown: Preview, old: Version?, new: Version?, today: LocalDate): Boolean {
+    val words = words()
+    val space = Modifier.padding(16.dp, 6.dp)
+    when (shown.operation) {
+        "cancel", "pause", "resume" -> {
+            AppText(old?.repeatText ?: return false, space, MaterialTheme.typography.titleMedium)
+            val once = old.repeat?.get("kind")?.jsonPrimitive?.contentOrNull == "once"
+            AppText(stringResource(when (shown.operation) {
+                "cancel" -> if (once) R.string.does_cancel_once else R.string.does_cancel
+                "pause" -> R.string.does_pause
+                else -> R.string.does_resume
+            }), space)
+        }
+        "skip", "move", "restore" -> {
+            val from = words.moment((old?.starts ?: return false).inIndia(), today)
+            val to = new?.starts?.let { words.moment(it.inIndia(), today) }
+            if (shown.operation != "skip" && to == null) return false
+            AppText(if (to == null || to == from) from else stringResource(R.string.was_before, to, from), space, MaterialTheme.typography.titleMedium)
+            AppText(stringResource(if (shown.operation == "skip") R.string.does_skip else R.string.does_one), space)
+        }
+        else -> return false
+    }
+    return true
 }
 
 @Composable
@@ -184,7 +214,7 @@ private fun overlap(one: Overlap, hide: Boolean, today: LocalDate): String {
 
 /** A link whose words begin where the text above it begins. */
 @Composable
-private fun EdgeLink(text: String, onClick: () -> Unit) = Row(
+internal fun EdgeLink(text: String, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
 ) { LinkWords(text) }
 

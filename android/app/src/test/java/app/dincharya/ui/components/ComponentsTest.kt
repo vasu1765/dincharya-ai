@@ -315,7 +315,7 @@ class ComponentsTest {
         var sent = ""
         show { AskField(text, { text = it }, { sent = text }) }
         compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
-        compose.onNodeWithContentDescription("Ask about your days").performTextInput("a".repeat(1_200))
+        compose.onNodeWithContentDescription("Ask or write a change").performTextInput("a".repeat(1_200))
         compose.onNodeWithContentDescription("Send").performClick()
         assertEquals(1_000, sent.length)
     }

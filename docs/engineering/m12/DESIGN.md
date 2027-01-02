@@ -64,6 +64,8 @@ Order: "Not saved yet", title, what is now and what is new (only what differs), 
 | pause, resume, skip | "Pause Walk", "Skip Walk once" | Don't save · **Confirm** |
 | cancel | "Cancel Walk?" | Keep it · **Cancel the schedule** |
 
+Pause, resume, skip, move and cancel show the schedule or the date and one sentence on what happens, such as "All dates from now on end, and no more reminders come. What was before stays in the history."
+
 After Confirm the buttons give way to one line: "Dentist is saved. Confirmed at 12:11 PM", with "Open the schedule" and "Add another". A tap while an answer is awaited does nothing, and each tap has one number that the laptop takes only once.
 
 ## 5. When something comes between
@@ -90,7 +92,7 @@ Red is used for the sentence only, never for a button.
 - **Add** stands at the bottom right as one button with its word. Every list ends with free space, so that its last line can be scrolled above it and above the field of the Assistant.
 - **Legend**, once under the month until it is closed, later behind "What do the signs mean?": "Moon: the Tithi at sunrise. Dots: appointments; three dots mean three or more. Diamond: festival." TalkBack reads the exact number in any case.
 - **Hidden amounts** are hidden in every list and title of Today, Calendar, Schedules, Check and Assistant. In a field that is being edited the owner sees what is typed. The note under the switch says so.
-- **Assistant:** a wish to change something no longer gives a sentence for Telegram, but the check in the conversation. Questions of the bot are buttons. Only the newest check of a conversation has buttons.
+- **Assistant:** a wish to change something no longer gives a sentence for Telegram, but the check in the conversation. Questions of the bot are buttons. Only the newest check of a conversation has buttons. An earlier one says how it ended, here or in Telegram: saved, declined, expired, changed in the meantime, replaced by a newer one; or "Not saved yet" with "Check it again".
 - **Not sent yet:** if Done or Later waits for a connection, Today says "Not sent yet: Done for Team call, 9:31 AM" and opens the page of the reminders.
 
 ## 7. Reminders on this phone
@@ -112,7 +114,7 @@ Red is used for the sentence only, never for a button.
 | Point | Rule |
 | --- | --- |
 | Line with a value | one item: "Time, 5:30 PM, button". Not chosen is said as "not chosen" |
-| Weekdays | 48 dp each; "Monday, selected". With large text they wrap |
+| Weekdays | all seven in one row, 48 dp high, from 360 dp; "Monday, selected". With large text they wrap |
 | Check | the title is a heading; each line is one sentence; overlaps are read before the buttons |
 | Results | said once by themselves (`liveRegion`), also "I don't know yet" |
 | 200 % | names above values, buttons below each other with Confirm on top, everything scrolls; the button at the bottom takes its own room and covers nothing |
