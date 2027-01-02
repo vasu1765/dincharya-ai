@@ -1153,9 +1153,9 @@ def app_rows(env):
     actions.one_date(env)
     actions.proof(env)
     day = actions.ahead(5)
-    rule = actions.make(env, f"Kept {actions.tag()}", "02:07")
-    for kind, fields in (("date.move", dict(starts=f"{day}T02:07:00+05:30", to=f"{day}T03:03:00+05:30")), ("date.restore", dict(starts=f"{day}T03:03:00+05:30")),
-                         ("date.skip", dict(starts=f"{day}T02:07:00+05:30"))):
+    rule = actions.make(env, f"Kept {actions.tag()}", "01:47")
+    for kind, fields in (("date.move", dict(starts=f"{day}T01:47:00+05:30", to=f"{day}T00:53:00+05:30")), ("date.restore", dict(starts=f"{day}T00:53:00+05:30")),
+                         ("date.skip", dict(starts=f"{day}T01:47:00+05:30"))):
         actions.done(actions.confirm(env, actions.done(actions.act(env, kind, dict(schedule_id=rule, **fields)))), "saved")
     check(env.q("SELECT count(*) FROM beta.date_restore WHERE operation IS NOT NULL")[0][0] > 3 and env.q("SELECT count(*) FROM beta.app_card WHERE closed IS NULL") != [(0,)], "app rows")
 
