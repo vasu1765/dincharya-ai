@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -144,9 +145,13 @@ def create(views=None, connect=None, folder=None, documents=False, clock=lambda:
     def answer(name, *values, database=True, **more):
         """One view in one envelope. `database=False`: the calendar works without it."""
         now = moment()
+        view = getattr(views, name, None) or added[name]
+        return enveloped(now, data_of(lambda source: view(source, now, *values, **more), connect if database else nullcontext))
+
+    def data_of(read, opened):
         try:
-            with connect() if database else nullcontext() as source:
-                data = getattr(views, name)(source, now, *values, **more)
+            with opened() as source:
+                data = read(source)
         except psycopg.OperationalError:        # no connection, or a statement over its limit
             raise Problem(503, "database_unavailable", "The database does not answer") from None
         except views.NotReady:
@@ -155,10 +160,10 @@ def create(views=None, connect=None, folder=None, documents=False, clock=lambda:
             raise Problem(503, "calendar_unavailable", "The calendar calculation is not available now") from None
         if data is None:
             raise Problem(404, "not_found", NOWHERE)
-        return enveloped(now, data)
+        return data
 
-    def enveloped(now, data):
-        return JSONResponse({"as_of": now.isoformat(), "today": now.date().isoformat(), "data": data}, headers={"Cache-Control": "no-store"})
+    def enveloped(now, data, status=200):
+        return JSONResponse({"as_of": now.isoformat(), "today": now.date().isoformat(), "data": data}, status, {"Cache-Control": "no-store"})
 
     @api.exception_handler(Problem)
     async def problem(_request, exc):
@@ -262,6 +267,39 @@ def create(views=None, connect=None, folder=None, documents=False, clock=lambda:
     async def ask(request: Request):
         text = written(await content(request), "text", TEXT)
         return await run_in_threadpool(answer, "ask", text)
+
+    # -- changes: handed to the bot, which alone carries them out -------------------------------------------------------
+    def acted(read):
+        from dincharya.api import acting
+        now = moment()
+        try:
+            data = data_of(read, lambda: acting.connect(connect))
+        except acting.Mismatch:
+            raise Problem(409, "action_mismatch", "This id was used for another request") from None
+        except acting.BotOff:
+            raise Problem(503, "bot_off", "The bot does not run now, so nothing was handed in") from None
+        return enveloped(now, data, 202 if data["state"] == "waiting" else 200)
+
+    @api.post("/v1/actions")
+    async def act(request: Request):
+        from dincharya.api import acting
+        try:
+            asked = acting.read(await content(request))
+        except acting.actions.Invalid as problem:
+            raise invalid(str(problem)) from None
+        return await run_in_threadpool(acted, lambda source: acting.submit(source, *asked))
+
+    @api.get("/v1/actions/{action}")
+    def action_result(action: str):
+        from dincharya.api import acting
+        return acted(lambda source, asked=known(action): acting.shown(source, asked))
+
+    # Package N adds its reads in a file of its own.
+    added = {}
+    if importlib.util.find_spec("dincharya.api.notify"):
+        from dincharya.api import notify
+        added.update(notify.VIEWS)
+        notify.add(api, answer)
 
     if folder is None:
         from dincharya.api.reader import FOLDER as folder

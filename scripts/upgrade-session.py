@@ -102,10 +102,15 @@ M10_M11_TEXT = {**R1_TEXT,
                 "REHEARSE": "Restore it again and apply e0048_00 and e0049_00 there; every existing row must be unchanged.",
                 "MIGRATE": "Apply the same files to the personal database, then verify rows, defaults, constraints and schema."}
 M10_M11_STEPS = tuple((name, M10_M11_TEXT.get(name, text)) for name, text in STEPS)
+M12_SCOPE = "personal e0049 upgrade session"
+M12_TEXT = {**M7_TEXT,
+            "START-DB": "docker start of the parked database only. It must be the Milestone 11 schema and idle.",
+            "REHEARSE": "Restore it again and apply every file of database/experimental/m12 there; every existing row must be unchanged."}
+M12_STEPS = tuple((name, M12_TEXT.get(name, text)) for name, text in STEPS)
 PROCEDURES = {SCOPE: (STEPS, ROLLBACK), CODE_SCOPE: (CODE_STEPS, CODE_ROLLBACK), M7_SCOPE: (M7_STEPS, ROLLBACK), M8_SCOPE: (M8_STEPS, ROLLBACK), M9_SCOPE: (M9_STEPS, ROLLBACK),
               M10_SCOPE: (M10_STEPS, ROLLBACK), R1_SCOPE: (R1_STEPS, ROLLBACK), M11_SCOPE: (M11_STEPS, ROLLBACK),
-              M10_M11_SCOPE: (M10_M11_STEPS, ROLLBACK)}
-STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, M10_SCOPE: 9, R1_SCOPE: 10, M11_SCOPE: 11, M10_M11_SCOPE: 12}        # the entry of the release tool's STAGES a procedure applies
+              M10_M11_SCOPE: (M10_M11_STEPS, ROLLBACK), M12_SCOPE: (M12_STEPS, ROLLBACK)}
+STAGE = {SCOPE: 1, CODE_SCOPE: 1, M7_SCOPE: 6, M8_SCOPE: 7, M9_SCOPE: 8, M10_SCOPE: 9, R1_SCOPE: 10, M11_SCOPE: 11, M10_M11_SCOPE: 12, M12_SCOPE: 13}        # the entry of the release tool's STAGES a procedure applies
 
 
 class Stop(Exception):
@@ -193,9 +198,11 @@ def database_changed(operator_root):
 
 
 def upgrade_scope(target):
-    """The step to this release's schema from what the last migration record installed: R1, or Milestone 10 without it. START-DB
+    """The step to this release's schema from what the last migration record installed: Milestone 11 on either way, R1, or Milestone 10. START-DB
     compares the database itself with the same step and refuses any other schema."""
     stages, installed = release()["STAGES"], json.loads(Path(target["migration"]).read_bytes())["scope"]
+    if installed in (stages[STAGE[M11_SCOPE]].migration, stages[STAGE[M10_M11_SCOPE]].migration):
+        return M12_SCOPE
     return M11_SCOPE if installed == stages[STAGE[R1_SCOPE]].migration else M10_M11_SCOPE
 
 
