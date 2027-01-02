@@ -62,7 +62,7 @@ class SettingsTest : ScreenTest() {
         fact("Usual reminders", "15 min before, at start")
         fact("Morning message", "7:00 AM")
         fact("Parts on", "Learning, Routines, Bills, Reflection")
-        says("To change these, use /settings in Telegram.")
+        says("For this phone and for Telegram. Usual reminders and length count for new schedules only.")
         silent("Without a renewal", "Offline")
         press("Connect again")
         press("All details")

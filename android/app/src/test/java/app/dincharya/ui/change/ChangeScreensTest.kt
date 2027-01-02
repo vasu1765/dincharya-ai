@@ -176,7 +176,7 @@ class ChangeScreensTest {
     @Test
     fun `while it is not known whether it was saved there is no Confirm`() {
         form()
-        field.performTextInput("Dentist tomorrow 4 pm"); press("Preview")
+        field.performTextInput("Dentist tomorrow 4 pm"); press("Preview"); compose.waitForIdle()
         compose.mainClock.autoAdvance = false                            // it would ask until it knows
         laptop.next += listOf(FakeCalls.unknown, FakeCalls.unknown)
         compose.onNodeWithText("Confirm").performClick(); compose.mainClock.advanceTimeBy(300)
@@ -195,7 +195,7 @@ class ChangeScreensTest {
         first.set(filled); assertEquals(filled, model().draft)
         first.preview(); compose.waitForIdle()
         val again = model()
-        assertEquals("Walk", again.change.state.preview!!.title); assertEquals(filled, again.draft); assertEquals(1, laptop.sent.size)
+        assertEquals("preview-1", again.change.state.preview!!.previewId); assertEquals(filled, again.draft); assertEquals(1, laptop.sent.size)
     }
 
     @Test
@@ -256,7 +256,7 @@ class ChangeScreensTest {
         schedule()
         list("This date: Thu, 4 Mar"); list("Skip it"); compose.onNodeWithText("Skip it", substring = true).performClick()
         laptop.sent.single().let { assertEquals("date.skip", it.kind); it.same("""{"schedule_id":"Walk","starts":"2027-03-04T17:30:00+05:30"}""") }
-        says("Skip Walk once"); says("All other dates stay."); press("Don’t save"); list("All dates"); list("Pause")
+        says("Skip Walk once"); says("Thu, 4 Mar, 5:30 PM"); says("All other dates stay."); press("Don’t save"); list("All dates"); list("Pause")
         compose.onNodeWithText("Pause", substring = true).performClick(); laptop.sent.last().same("""{"schedule_id":"Walk","revision":1}""")
         says("Pause Walk"); says("until you start it again"); says("Every Mon, Wed, Thu and Sat at 5:30 PM"); silent("The text of the bot")
     }

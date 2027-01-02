@@ -53,6 +53,7 @@ import app.dincharya.ui.components.words
 import app.dincharya.ui.inIndia
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.OffsetDateTime
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -150,8 +151,9 @@ private fun Happens(shown: Preview, old: Version?, new: Version?, today: LocalDa
             }), space)
         }
         "skip", "move", "restore" -> {
-            val from = words.moment((old?.starts ?: return false).inIndia(), today)
-            val to = new?.starts?.let { words.moment(it.inIndia(), today) }
+            fun at(one: OffsetDateTime) = one.inIndia().let { "${words.shortDate(it.toLocalDate(), today)}, ${words.time(it)}" }     // with its day, also today
+            val from = at(old?.starts ?: return false)
+            val to = new?.starts?.let(::at)
             if (shown.operation != "skip" && to == null) return false
             AppText(if (to == null || to == from) from else stringResource(R.string.was_before, to, from), space, MaterialTheme.typography.titleMedium)
             AppText(stringResource(if (shown.operation == "skip") R.string.does_skip else R.string.does_one), space)
