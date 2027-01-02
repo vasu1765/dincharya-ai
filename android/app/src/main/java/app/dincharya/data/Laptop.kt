@@ -53,6 +53,22 @@ private const val REFRESH = 120_000L       // an open screen asks again
 private const val KEPT_DAYS = 60L          // since the last read of a path; what is asked again stays
 private const val KEPT_QUESTIONS = 50
 
+/** What the phone holds beside the saved answers, for its reminders: titles, alarms and notifications. */
+interface Copies {
+    /** The token is about to go, and still counts. Takes some seconds at most. */
+    suspend fun leaving()
+    suspend fun clear(receiptsToo: Boolean)
+
+    /** There is a connection, perhaps a new one. Does not wait for the laptop. */
+    fun lookAgain()
+}
+
+private object NoCopies : Copies {
+    override suspend fun leaving() = Unit
+    override suspend fun clear(receiptsToo: Boolean) = Unit
+    override fun lookAgain() = Unit
+}
+
 /** The laptop behind the screens: its answers, the copies of them on this phone, and the way to it. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class Laptop(
@@ -63,6 +79,7 @@ class Laptop(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val plainAllowed: (String) -> Boolean = { NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(it) },
     private val network: PhoneNetwork = SteadyNetwork,
+    private val copies: () -> Copies = { NoCopies },
     private val open: (Connection) -> Wire = { Api(it.address, it.token) },
 ) : Repository, Connections, Calls {
     /** From one change of the connection, or deletion, to the next. What an older one still brings is not saved any more. */
@@ -392,17 +409,23 @@ class Laptop(
         val same = old != null && old.address == new.address && old.token == new.token
         val text = new.address.toString().removeSuffix("/")
         begin(Session(text, new), clear = !same) { keys.save(text, new.token) }
+        if (!same && old != null) copies().clear(receiptsToo = false)
+        copies().lookAgain()
         null
     }
 
     override suspend fun forgetToken() = withContext(io) {
         val address = session.filterNotNull().first().address
+        copies().leaving()
         begin(Session(address, null), clear = true) { keys.forgetToken() }
+        copies().clear(receiptsToo = true)
     }
 
     override suspend fun deleteSavedData() = withContext(io) {
         val now = session.filterNotNull().first()
         begin(Session(now.address, now.connection), clear = true) {}
+        copies().clear(receiptsToo = false)
+        copies().lookAgain()
     }
 
     private suspend fun entered(address: String, token: String): Pair<Connection?, Problem?> {

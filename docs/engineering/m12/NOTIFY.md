@@ -77,7 +77,9 @@ A change in a schedule always makes another reminder, so **the list of ids is th
 - Done or Later on the phone also changes the Telegram message, if there is one: "Done on the phone.", without buttons. If Telegram is away the buttons stay; pressing them counts nothing twice.
 - Done or Later in Telegram reaches the phone with its next look (`settled`). There is no push. Until then the notification stays; Done there is `closed`.
 - **Later on the phone** rings again on the phone. The laptop keeps the wish with 90 s more: without the receipt of the second ringing Telegram repeats it, marked as backup.
-- A receipt after the backup is stored and changes nothing else. A receipt for a reminder that the laptop noted as missed (it was off) takes that note away; for armed reminders "You missed these" waits two hours.
+- A receipt after the backup is stored and changes nothing else. A receipt for a reminder that the laptop noted as missed (it was off) takes that note away; for armed reminders "You missed these" waits two hours, however long the laptop was off. What the phone showed is never told as missed.
+- **What the phone showed counts as sent**: in the calendar, in the export, and for a date, which then can no longer be skipped, moved or put back. It also ends a Later that was pressed before it.
+- A Later that was long on its way gets its 90 s from its arrival.
 - A phone clock that is more than five minutes fast cannot close a reminder that is not due yet.
 
 ## 5. On the phone
@@ -94,16 +96,20 @@ A change in a schedule always makes another reminder, so **the list of ids is th
 
 **Switching on**: the choice, then the question of Android, then the first fetch. After a refusal the page says that Telegram goes on alone, and opens the system settings. "Shown" is only reported when notifications and the channel are on.
 
+**The token is forgotten**: while it still counts, the phone says that it has no alarms any more, so Telegram does not wait, and sends what it still has (at most four seconds). Then alarms, notifications, titles and unsent receipts are deleted; the question before names how many (`unsent`).
+**Saved data deleted, or another token**: the same, but receipts stay without their titles, and the reminders are fetched again at once. Until the laptop answers, `stopped` is true and nothing rings on the phone; Telegram's backup then comes after its 90 s.
+The choice stays in both cases, so a new connection brings the reminders back.
+
 ### For the page (package U): `app.dincharya.reminders.Reminders`
 
-`Reminders.of(context)`: `state` has `channel`, `next`, `armed`, `confirmedAt`, `checkedAt`, `unsent`, and `missing`: `OtherPhone`, `NoPermission`, `ChannelOff`, `NoExactAlarms`, `BatteryLimited`, `NotConfirmed`.
+`Reminders.of(context)`: `state` has `channel`, `next`, `armed`, `confirmedAt`, `checkedAt`, `unsent`, `stopped`, and `missing`: `OtherPhone`, `NoPermission`, `ChannelOff`, `NoExactAlarms`, `BatteryLimited`, `NotConfirmed`.
 `choose(channel)` gives the laptop's answer back; `refresh(always = true)` when the page opens; `look()` after the system settings. `Reminders.permissionToAsk(context)` and `settingsFor(context, missing)` give the permission and the settings page.
 `MainActivity.onStart` needs one line, `Reminders.refreshSoon(this)`. It also brings the alarms back after a force stop.
 
 ## 6. Database, e0051
 
 Two tables: `beta.phone_choice` (one row: channel, phone, armed ids, time, epoch) and `beta.phone_receipt` (one row for each action). `beta.daily_notice` gets one optional column for a Later or Done without a Telegram message.
-Replaced: `beta.claim` (one more condition), `beta.take_trouble` (the two hours, and no answers to the app), `beta.press_reminder` (closed after Done on the phone), `beta.calendar` and `beta.yesterday` (a phone receipt is `sent`). It needs e0050. New: one read for the service, the writes for the bot, one question for the worker.
+Replaced: `beta.claim` (one more condition), `beta.take_trouble` (the two hours, and no answers to the app), `beta.recent_trouble` and `beta.reserve_daily_notice` (what the phone showed), `beta.press_reminder` (closed after Done on the phone), the three functions that change a single date, `beta.calendar` and `beta.yesterday` (a phone receipt is `sent`). It needs e0050. New: one read for the service, the writes for the bot, one question for the worker.
 
 ## 7. Needed from others
 
@@ -120,6 +126,7 @@ Replaced: `beta.claim` (one more condition), `beta.take_trouble` (the two hours,
 | The phone rang, its receipt did not arrive within 90 s (another network, service stopped) | **Twice**: one backup |
 | Laptop off, and the phone force-stopped, in deep sleep, off, or not unlocked since its restart | **Missing**. With a laptop that runs, Telegram sends it |
 | Changed in Telegram while the phone could not look | The old one rings, and the new one comes by Telegram |
+| "Forget the token" without the laptop | Up to a day Telegram still waits its 90 s, and the unsent Done and Later are lost, as the question says |
 | Do not disturb, or the phone silent | Shown without a sound, and it counts as shown. The same is true of Telegram |
 | Connection lost at the moment of Telegram's answer | `uncertain`, as today: it may be missing in Telegram |
 | The phone was off at the due time and starts within the hour, with a laptop that ran | **Twice**: the backup came by Telegram, and the phone shows it after its start |
