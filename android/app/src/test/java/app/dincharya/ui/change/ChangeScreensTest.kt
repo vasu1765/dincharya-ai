@@ -115,7 +115,7 @@ class ChangeScreensTest {
     @Test
     fun `a sentence, Preview, Confirm`() {
         form()
-        field.performTextInput("Dentist tomorrow 4 pm"); press("Preview")
+        field.performTextInput("Dentist\ntomorrow 4 pm"); press("Preview")     // pasted: the laptop takes one line
         laptop.sent.single().let { assertEquals("text.send", it.kind); it.same("""{"text":"Dentist tomorrow 4 pm"}""") }
         says("Not saved yet"); says("4:00 PM to 4:30 PM"); says("Fri, 5 Mar"); says("You can answer until 12:25 PM")
         compose.onNodeWithText("Confirm").performScrollTo().performClick()

@@ -77,6 +77,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /** What is typed and what is on its way. It lives as long as the entry of the bar, also while another screen is open. */
+/** The laptop takes a change only as one line. */
+private fun String.oneLine() = trim().replace(Regex("\\s+"), " ")
+
 internal class AssistantModel(private val data: AppData, changes: Changes, handle: SavedStateHandle, text: String?) : ViewModel() {
     private val repository = data.repository
     private val clock = data.clock
@@ -118,11 +121,11 @@ internal class AssistantModel(private val data: AppData, changes: Changes, handl
     private fun begin(exchange: app.dincharya.data.Exchange) {
         if (changing != exchange.id) settle()                            // trying again keeps its id
         changing = exchange.id
-        change.start("text.send", buildJsonObject { put("text", exchange.reply.text) }, exchange.reply.text)
+        change.start("text.send", buildJsonObject { put("text", exchange.reply.text.oneLine()) }, exchange.reply.text)
     }
 
     /** To the question that is open, typed instead of pressed. */
-    private fun answer(text: String) { if (text.isNotBlank()) change.start("text.send", buildJsonObject { put("text", text.trim()) }, text.trim()) }
+    private fun answer(text: String) { if (text.isNotBlank()) change.start("text.send", buildJsonObject { put("text", text.oneLine()) }, text.trim()) }
 
     private fun settle() {
         val id = changing ?: return
