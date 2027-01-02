@@ -138,7 +138,9 @@ class AppTests(unittest.TestCase):
             for method in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS"):
                 self.refused("error.method.json", method, target)
         self.refused("error.method.json", "GET", "/v1/ask")
-        for target in ("/", "/v1", "/v1/", "/v1/health/", "/v2/health", "/docs", "/openapi.json", "/v1/actions", "/v1/routines/not-an-id"):
+        self.refused("error.method.json", "GET", "/v1/actions")
+        self.refused("error.method.json", "POST", f"/v1/actions/{ID}")
+        for target in ("/", "/v1", "/v1/", "/v1/health/", "/v2/health", "/docs", "/openapi.json", "/v1/actions/not-an-id", "/v1/routines/not-an-id"):
             self.refused("error.not-found.json", "GET", target)
         self.assertEqual(self.views.seen, [])
         self.views.data = None
@@ -173,6 +175,56 @@ class AppTests(unittest.TestCase):
             status, answer = sent(bad)
             self.assertEqual((status, answer["error"]["code"]), (422, "invalid_parameter"), str(bad)[:40])
         self.assertEqual(self.views.seen, [])
+
+    def test_an_action_is_checked_handed_in_and_read(self):
+        """Its own connection, the codes of the contract, and the same id again."""
+        kinds, opened = dict(kind="schedule.pause", fields=dict(schedule_id=ID, revision=1)), []
+
+        class Source:
+            handed, row = "new", ("schedule.pause", "done", dict(type="preview"), None, None)
+
+            def __init__(self):
+                self.conn = self
+
+            def execute(self, statement):
+                return self
+
+            def fetchone(self):
+                return (self.installed,)
+            installed = True
+
+            def value(self, call, action, *values):
+                opened.append(action)
+                return Source.handed
+
+            def rows(self, call, action):
+                return [Source.row] if Source.row else []
+
+        def connect(hand_in=False):
+            self.assertTrue(hand_in)
+            return contextlib.nullcontext(Source())
+        self.app = service.create(self.views, connect, self.folder, clock=lambda: NOW)
+
+        def act(**change):
+            return self.ask("POST", "/v1/actions", json.dumps(dict(id=ID, **kinds) | change).encode())
+        status, answer = act()
+        self.assertEqual((status, answer["data"]), (200, dict(id=ID, kind="schedule.pause", state="done", result=dict(type="preview"), refusal=None, closed=None)))
+        self.assertEqual(self.ask("GET", f"/v1/actions/{ID}"), (200, answer))
+        for change in (dict(id="1"), dict(kind="secret"), dict(fields=dict(schedule_id=ID)), dict(more=1)):
+            status, answer = act(**change)
+            self.assertEqual((status, answer["error"]["code"]), (422, "invalid_parameter"))
+            self.assertNotIn("secret", str(answer))
+        self.assertEqual(opened, [UUID(ID)])                  # nothing wrong reached the database
+        for handed, status, code in (("off", 503, "bot_off"), ("mismatch", 409, "action_mismatch")):
+            Source.handed = handed
+            self.assertEqual((act()[0], act()[1]["error"]["code"]), (status, code))
+        Source.row = ("schedule.pause", "waiting", None, None, None)
+        self.assertEqual(self.ask("GET", f"/v1/actions/{ID}")[0], 202)
+        Source.row = None
+        self.refused("error.not-found.json", "GET", f"/v1/actions/{ID}")
+        Source.installed = False
+        self.assertEqual((act()[0], act()[1]["error"]["code"]), (503, "not_ready"))
+        self.assertEqual(self.ask("POST", "/v1/actions", b"{}", headers={})[0], 401)
 
     def test_faults_have_their_codes_and_no_content(self):
         for fault, file in ((psycopg.OperationalError("secret"), "error.database.json"),

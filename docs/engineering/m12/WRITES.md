@@ -27,7 +27,8 @@ The service waits up to 3 s for the bot. Then, and at any time later:
 | `waiting` | 202 | The bot has not taken it or not finished | asks again with GET every second. **Not** "failed" |
 
 An action is taken by the bot within its lifetime: **60 s** for everything here. After that it is refused as `not_executed` and will never run, so nothing happens later by itself. Kinds of package N have a longer one.
-HTTP errors besides those of M11: 422 `invalid_parameter` (the message names the field; nothing was handed in), 409 `action_mismatch` (this `id` was used for something else), 503 `not_ready` (the database has no `e0050`).
+HTTP errors besides those of M11: 422 `invalid_parameter` (the message names the field; nothing was handed in), 409 `action_mismatch` (this `id` was used for something else), 503 `not_ready` (the database has no `e0050`),
+503 `bot_off` (the bot is not running: nothing was handed in; the app may send it again with the same `id`). Results are kept for 60 days.
 
 `closed` belongs to a preview: `null` while it can be confirmed, else `saved`, `declined`, `expired`, `changed` (the schedule or the settings changed since, in either channel) or `superseded`.
 
@@ -36,7 +37,7 @@ HTTP errors besides those of M11: 422 `invalid_parameter` (the message names the
 | `kind` | `fields` | `result.type` |
 | --- | --- | --- |
 | `schedule.create` | `title`, `time`, `repeat`, `duration_minutes?`, `reminders_before?` | `preview` |
-| `schedule.change` | `schedule_id`, `revision`, and what changes: `title`, `time`, `repeat`, `duration_minutes`, `reminders_before` | `preview` |
+| `schedule.change` | `schedule_id`, `revision`, and what changes: `title`, `time`, `repeat`, `duration_minutes`, `reminders_before`. Not for paused or lunar ones | `preview` |
 | `schedule.pause`, `schedule.resume`, `schedule.cancel` | `schedule_id`, `revision` | `preview` |
 | `date.skip` | `schedule_id`, `starts` (the instant of one date) | `preview` |
 | `date.move` | `schedule_id`, `starts`, `to` (the new instant) | `preview` |
@@ -75,13 +76,15 @@ What is left out of a lunar one comes from Settings; if it is not set there eith
  "operation":"change","schedule_id":"5b0e6c1e-0000-4000-8000-000000000001","title":"Yoga",
  "text":"Replace Yoga with Yoga?\nEvery day at 8:00 AM\n...",
  "before":{"title":"Yoga","repeat_text":"Every day at 7:30 AM","time":"07:30","duration_minutes":30,"reminders_before":[15]},
- "after":{"title":"Yoga","repeat_text":"Every day at 8:00 AM","time":"08:00","duration_minutes":30,"reminders_before":[15],"first":"2027-02-10T08:00:00+05:30","endless":true},
+ "after":{"title":"Yoga","repeat_text":"Every day at 8:00 AM","time":"08:00","duration_minutes":30,"reminders_before":[15],"first":"2027-02-10T08:00:00+05:30","dates":["2027-02-10T08:00:00+05:30","2027-02-11T08:00:00+05:30","2027-02-12T08:00:00+05:30"],"endless":true},
  "notes":["Single-date changes are not kept."],
  "overlaps":[{"title":"Call","starts":"2027-02-12T08:15:00+05:30","ends":"2027-02-12T08:45:00+05:30","new_starts":"2027-02-12T08:00:00+05:30","new_ends":"2027-02-12T08:30:00+05:30"}],
  "can_confirm":true,"confirm_label":"Save anyway"}
 ```
 
 - `operation`: `create`, `change`, `pause`, `resume`, `cancel`, `skip`, `move`, `restore`, `settings`, `other` (a part, from a sentence). `text` is the bot's own text and always complete, so a screen that only shows `text`, `overlaps` and the buttons is correct. `before` and `after` can be `null`.
+- Both also have `repeat`, in the form of section 2: for `yearly` and every other repeat `from` is the first date that is saved, not the year that was sent. `after.dates` are the first dates, at most three.
+- `skip`, `move`, `restore`: `before` is `{title, starts}`, `after` is `{title, starts}` or `null` (skipped). `pause`, `resume`, `cancel`: `after` is `null`.
 - `overlaps` is complete: the app must show all of them (a list that scrolls is enough) before it offers `confirm_label`. `can_confirm: false`: it cannot be saved so; `text` says why.
 - `settings`: `before` and `after` are the changed `values`.
 - **Proof that the owner saw exactly this:** `digest` is the SHA-256 of the preview as it was sent. The bot stores it and accepts a confirmation only with the same id, revision and digest. The app never computes it.
@@ -136,14 +139,19 @@ Never invent a Telegram message number. If a function demands one, give it a sib
 
 ## 6. Inside
 
-Decisions and tests follow below as they are built.
-
 | Part | Decision |
 | --- | --- |
-| Inbox | `beta.app_action`: one row for each UUID. `personal_observer` may execute `beta.app_submit` and `beta.app_result`, and nothing else that writes |
-| Execution | By the bot's own process, on its one connection, between two steps of its loop and every 0.2 s while it waits for Telegram. So nothing runs at the same time, and both channels are served in one order |
+| Inbox | `beta.app_action`: one row for each UUID. `personal_observer` may execute `beta.app_submit` (only while the bot holds its lock), `beta.app_result` and `beta.app_rules`, and nothing else that is new |
+| Execution | By the bot's own process, on its one connection, at the top of every round before any reminder is claimed, and every 0.2 s while it waits for Telegram. So nothing runs at the same time, and both channels are served in one order |
 | No Telegram | The long poll runs in a second thread without a database. If Telegram or the internet is away, the process stays and serves the app; reminders by Telegram wait as before |
-| Same rules | A second `LiveReview` with its own conversation, whose transport is the app instead of Telegram |
-| Numbers | The functions demand a request and a message number. The app's come from a range of its own, from 2^62 on, given by the database. Telegram's have at most 52 bits, and the bot refuses a larger one from Telegram |
-| Proof | `beta.app_card`: the preview's number, revision and digest. Only `beta.app_card_open` with the right id, revision and digest gives the number out, and without the number no decision is possible |
+| Same rules | `dincharya/actions/talk.py`: a second `LiveReview` with its own conversation, whose transport is the app instead of Telegram. `changes.py` has the kinds, `forms.py` the fields |
+| Numbers | The functions demand a request and a message number. The app's come from a range of its own, from 2^62 on, given by the database. Telegram's have at most 52 bits, and the bot refuses a larger one from Telegram. `beta.app_call(ui_call)` tells them apart |
+| Proof | `beta.app_card`: the preview as sent, its number, revision and digest. Only `beta.app_card_open` with the right id, revision and digest gives the number out, and without the number no decision is possible |
+| A bot that ended | The same action runs again with the same number. A confirmation first reads what was already decided (`look`). An action after its time is only looked up, never carried out. After three attempts it is refused as `internal` |
+| One date back | `beta.date_restore` and `beta.retired_date`. The restore check knows a change that was taken back |
+| Overlaps | `beta.ui_overlapping` looks at the exact span of time, in both channels. Before, a day with more than 16 entries could not be checked |
 | Origin | From the number: `beta.origin_of(request)` is `android` or `telegram` |
+| Upgrade | `M12_SCOPE` in `scripts/upgrade-session.py`, from Milestone 11 on either way. It applies every file of `database/experimental/m12/MANIFEST.sha256` |
+| Left for later | Learning, bills, routines and reflection have no forms. Their sentences work through `text.send` |
+
+Tests: `tests/test_api_actions.py`, `tests/test_api_app.py` (image of the service), `scripts/l2test.py --suite actions`, `L3-M12-UPGRADE`, `L3-RENEWAL`, `L3-DAILY-RESTORE`.

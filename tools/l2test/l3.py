@@ -1147,11 +1147,25 @@ def weekly_restore(env, session, R, operator, container):
     return dict(rows=rows, tables=tables)
 
 
+def app_rows(env):
+    """Rows of every kind from the app, as a backup finds them: saved, open and closed previews, and single dates changed, put back and changed again."""
+    from . import actions
+    actions.one_date(env)
+    actions.proof(env)
+    day = actions.ahead(5)
+    rule = actions.make(env, f"Kept {actions.tag()}", "02:07")
+    for kind, fields in (("date.move", dict(starts=f"{day}T02:07:00+05:30", to=f"{day}T03:03:00+05:30")), ("date.restore", dict(starts=f"{day}T03:03:00+05:30")),
+                         ("date.skip", dict(starts=f"{day}T02:07:00+05:30"))):
+        actions.done(actions.confirm(env, actions.done(actions.act(env, kind, dict(schedule_id=rule, **fields)))), "saved")
+    check(env.q("SELECT count(*) FROM beta.date_restore WHERE operation IS NOT NULL")[0][0] > 3 and env.q("SELECT count(*) FROM beta.app_card WHERE closed IS NULL") != [(0,)], "app rows")
+
+
 def renewal(env):
     """`personal-operate.py renew`: a second code-only session at the same revision, taking its custody from the first one's
     parked launch, with a held reminder and an unconfirmed reply. The worker then delivers under the second approval, and an archive is
     never reused. Between them the weekly restore check runs."""
     stage, t, h = env.stage, tag(), tag()
+    app_rows(env)
     due = c.next_minute_due(400)
     pid, _ = c.approve(env, f"Schedule L3 renew {t} on {due:%Y-%m-%d} at {due:%H:%M}; at start")
     held, _ = c.approve(env, f"Schedule Held {h} tomorrow at 6:00 AM; at start")
@@ -1200,6 +1214,7 @@ def daily_restore(env):
     archive role, fences only through the e0034 validated wrapper bound to the archive digest, and leaves authority
     disabled with clean pre- and post-fence validation. The target is removed."""
     t = tag()
+    app_rows(env)
     c.approve(env, f"Schedule L3 restore {t} every day at 7:20 AM; 10 minutes before")
     c.reminder_delivery(env)     # a sent slot, attempt and journal outcome are part of the archive
     env.stop_worker()
@@ -1295,7 +1310,7 @@ def run(selected, keep_on_failure=False, revision="HEAD", report=None, out=print
         t0 = time.monotonic()
         env = L3Env(keep_on_failure=keep_on_failure)
         env.resources = []
-        env.pg.installed, env.pg.m12 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION")     # the current schema
+        env.pg.installed, env.pg.m12 = INSTALLED.get(cid), cid in ("L3-RENEWAL", "L3-CODE-SESSION", "L3-DAILY-RESTORE")     # the current schema
         env.pg.m11 = env.pg.m12 or cid == "L3-M12-UPGRADE"
         env.pg.r1 = env.pg.m11 or cid == "L3-R1-M11-UPGRADE"
         env.pg.m10 = env.pg.r1 or cid in ("L3-POLL-UPGRADE", "L3-M11-UPGRADE")
