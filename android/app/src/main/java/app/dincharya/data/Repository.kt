@@ -127,6 +127,9 @@ data class ConnectionState(val address: String, val hasToken: Boolean)
 const val USUAL_ADDRESS = "http://127.0.0.1:8787"
 
 interface Connections {
+    /** How the laptop is reached at this moment, for one line on the screen. It changes only while a screen is open or a call is made. */
+    val link: StateFlow<Link>
+
     /** Null until it has been read from the phone. */
     val state: StateFlow<ConnectionState?>
 

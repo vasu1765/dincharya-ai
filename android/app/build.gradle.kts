@@ -17,8 +17,9 @@ android {
     }
     // Two apps beside each other on the phone: debug is the owner's own app with real data, lab is the one that tests and agents use.
     buildTypes {
-        debug { applicationIdSuffix = ".dev" }
-        create("lab") { initWith(getByName("debug")); applicationIdSuffix = ".test" }
+        // the word before :// in the link of personal-api.py pair, so that it opens only the app it was made for
+        debug { applicationIdSuffix = ".dev"; manifestPlaceholders["pairing"] = "dincharya" }
+        create("lab") { initWith(getByName("debug")); applicationIdSuffix = ".test"; manifestPlaceholders["pairing"] = "dincharya-lab" }
     }
     testBuildType = "lab"
     compileOptions {
@@ -81,6 +82,7 @@ dependencies {
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.mockwebserver)
+    testImplementation(libs.okhttp.tls)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.junit)
