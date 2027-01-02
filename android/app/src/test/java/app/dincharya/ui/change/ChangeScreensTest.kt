@@ -160,6 +160,19 @@ class ChangeScreensTest {
     }
 
     @Test
+    fun `while it is not known whether it was saved there is no Confirm`() {
+        form()
+        field.performTextInput("Dentist tomorrow 4 pm"); press("Preview")
+        compose.mainClock.autoAdvance = false                            // it would ask until it knows
+        laptop.next += listOf(FakeCalls.unknown, FakeCalls.unknown)
+        compose.onNodeWithText("Confirm").performClick(); compose.mainClock.advanceTimeBy(300)
+        says("I don’t know yet whether this was saved."); silent("Confirm"); silent("Don’t save"); silent("Not saved yet"); silent("You can answer")
+        laptop.next.clear(); laptop.next += done(FakeCalls.SAVED)
+        press("Ask now"); compose.mainClock.advanceTimeBy(300)
+        says("It is saved."); assertEquals(2, laptop.sent.size)
+    }
+
+    @Test
     fun `a typed form is not left without a question`() {
         form()
         field.performTextInput("Dentist"); compose.onNodeWithContentDescription("Back").performClick()

@@ -99,7 +99,8 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
     Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, MaterialTheme.shapes.medium).padding(vertical = 12.dp),
 ) {
     val space = Modifier.padding(horizontal = 16.dp)
-    SecondLine(stringResource(R.string.not_saved_yet), space)
+    val unsure = state.work == Work.Unsure                               // then nobody knows, and there is nothing to press
+    if (!unsure) SecondLine(stringResource(R.string.not_saved_yet), space)
     AppText(titleOf(shown).hidingAmounts(hide), space.padding(vertical = 4.dp).semantics { heading() }, MaterialTheme.typography.headlineSmall)
     val new = shown.after?.version()
     val facts = new != null && shown.operation in setOf("create", "change")
@@ -114,6 +115,7 @@ private fun PreviewCard(shown: Preview, state: ChangeState, hide: Boolean, today
         for (one in shown.overlaps) AppText(overlap(one, hide, today), space.padding(vertical = 2.dp))
     }
     for (note in shown.notes) SecondLine(note.hidingAmounts(hide), space.padding(top = 8.dp))
+    if (unsure) return@Column
     val cancels = shown.operation == "cancel"
     TwoButtons(
         stringResource(if (cancels) R.string.keep_editing else R.string.dont_save), { change.decline(); after.onDecline() },
@@ -180,6 +182,12 @@ private fun overlap(one: Overlap, hide: Boolean, today: LocalDate): String {
     return "${words.shortDate(from.toLocalDate(), today)}, $time, ${one.title.hidingAmounts(hide)}"
 }
 
+/** A link whose words begin where the text above it begins. */
+@Composable
+private fun EdgeLink(text: String, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+) { LinkWords(text) }
+
 @Composable
 private fun Saved(saved: Result.Saved, state: ChangeState, hide: Boolean, today: LocalDate, after: After) = Column(
     Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
@@ -190,13 +198,9 @@ private fun Saved(saved: Result.Saved, state: ChangeState, hide: Boolean, today:
     AppText(saved.text.hidingAmounts(hide), Modifier.padding(top = 6.dp))
     state.savedAt?.let { SecondLine(stringResource(R.string.confirmed_at, words().moment(it.inIndia(), today)), Modifier.padding(top = 6.dp, bottom = 8.dp)) }
     val id = saved.scheduleId
-    @Composable
-    fun LinkRow(text: String, onClick: () -> Unit) = Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-    ) { LinkWords(text) }
-    if (id != null && saved.outcome != "cancelled") LinkRow(stringResource(R.string.open_schedule), { after.onSchedule(id) })
-    after.onAnother?.let { LinkRow(stringResource(R.string.add_another), it) }
-    after.onClose?.let { LinkRow(stringResource(R.string.close), it) }
+    if (id != null && saved.outcome != "cancelled") EdgeLink(stringResource(R.string.open_schedule), { after.onSchedule(id) })
+    after.onAnother?.let { EdgeLink(stringResource(R.string.add_another), it) }
+    after.onClose?.let { EdgeLink(stringResource(R.string.close), it) }
 }
 
 /** Only the question, for the form, which stays below it. */
@@ -249,7 +253,7 @@ internal fun WorkText(change: Change, modifier: Modifier = Modifier) {
         ProgressLine()
         if (work == Work.Unsure) {
             AppText(stringResource(R.string.unsure_saved), Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
-            LinkRow(stringResource(R.string.ask_now), change::askNow)
+            EdgeLink(stringResource(R.string.ask_now), change::askNow)
         } else {
             var long by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) { delay(1_000); long = true }
