@@ -26,8 +26,9 @@ HEALTH = "/v1/health"
 PERSONAL_PORT = 8787
 E2E = "app.dincharya.e2e."
 REMINDERS = E2E + "ReminderJourneyTest"
-JOURNEYS = (E2E + "ReadOnlyJourneyTest", E2E + "ActionJourneyTest", REMINDERS, E2E + "RestartTest")      # the last one deletes the test token again
+JOURNEYS = (E2E + "ActionJourneyTest", REMINDERS, E2E + "ReadOnlyJourneyTest", E2E + "RestartTest")      # most important first; the last one deletes the test token again
 OUTPUT, END = "/data/local/tmp/dincharya-e2e.txt", "JOB ENDED"
+CLEANING = 75                                          # seconds for the last class
 LOCKED = "PHONE IS LOCKED"                             # Journey.kt
 TEST_CLASS = re.compile(r"app\.dincharya(\.[a-z][a-z0-9_]*)*\.[A-Z]\w*(#\w+)?")
 
@@ -105,8 +106,10 @@ def on_phone(lab, name, extra, timeout):
         time.sleep(2)
 
 
-def run(classes, backend, serial, timeout, address_file=None):
-    """Each class in a new process of the app: [(name, tests, failures, passed)]."""
+def run(classes, backend, serial, timeout, address_file=None, minutes=None):
+    """Each class in a new process of the app: [(name, tests, failures, passed)]. With `minutes` the phone is free again after them: a class
+    gets only the time that is left without the last one, which cleans up."""
+    end = time.monotonic() + minutes * 60 if minutes else None
     extra, port, token, results = [], None, None, []
     address = longrun.address_of(address_file)
     if backend:
@@ -119,7 +122,19 @@ def run(classes, backend, serial, timeout, address_file=None):
         if new:
             lab.phone().adb("reverse", f"tcp:{port}", f"tcp:{port}")
         for name in classes:
-            output = on_phone(lab, name, extra, timeout)
+            left = timeout if not end else min(timeout, int(end - time.monotonic()) - (0 if name == classes[-1] else CLEANING))
+            if left < (360 if name == REMINDERS else 30):
+                if name != classes[-1]:
+                    print(f"NOT RUN: {name.rsplit('.', 1)[1]}, no time left", flush=True)
+                    results.append((name, 0, 0, False))
+                    continue
+                left = CLEANING
+            try:
+                output = on_phone(lab, name, extra, left)
+            except subprocess.TimeoutExpired:
+                if not end or name == classes[-1]:
+                    raise
+                output = "no answer of the phone in time"                # the last class still cleans up
             if LOCKED in output:
                 raise winrun.Refused("the phone is locked or its screen is off: unlock it, keep it unlocked, and start again")
             for secret, word in ((token, "TOKEN"), (address, "ADDRESS"), (address and address.partition("//")[2], "ADDRESS")):

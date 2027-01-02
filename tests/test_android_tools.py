@@ -434,6 +434,15 @@ class EndToEnd(Base):
             self.assertNotIn(winrun.PERSONAL, line)
             self.assertEqual(("pm grant" in line, "pm revoke" in line), (name == e2e.REMINDERS,) * 2)         # it is taken back on the phone
 
+    def test_the_phone_is_free_again_in_time_and_the_last_class_always_cleans_up(self):
+        self.patch(winrun, "run_bounded", mock.Mock(return_value=(0, json.dumps(GOOD_BACKEND).encode())))
+        self.phone("OK (2 tests)\n")
+        for minutes, wanted in ((15, [0, 1, 2, 3]), (6, [0, 2, 3]), (1, [3])):                   # the reminders need six minutes of their own
+            self.ran.clear()
+            rows = e2e.run(e2e.JOURNEYS, self.backend(), None, 600, minutes=minutes)
+            self.assertEqual([e2e.JOURNEYS[n] in line for n, line in zip(wanted, self.ran)], [True] * len(wanted))
+            self.assertEqual([n for n, row in enumerate(rows) if row[3]], wanted)
+
     def test_the_reminder_journey_preserves_an_existing_permission(self):
         line = e2e.job(e2e.REMINDERS, [], 60)
         self.assertIn("granted=true*) ;;", line)
@@ -461,6 +470,10 @@ class Pictures(Base):
         calls = [call.args for call in fake.adb.call_args_list]
         self.assertTrue(all(call[:5] == ("exec-out", "run-as", winrun.APP, "--user", "0") for call in calls))
         self.assertEqual((len(calls), calls[-1][5:]), (3, ("rm", "-r", "files/pictures")))
+
+    def test_what_is_left_on_the_phone_is_named(self):
+        for answers, wanted in ((["", ""], pictures.CLEAN), (["granted=true", "Alarm{1 app.dincharya.test}"], "LEFT: permission for notifications, LEFT: alarms")):
+            self.assertEqual(pictures.leftovers(mock.Mock(shell=mock.Mock(side_effect=answers))), wanted)
 
     def test_it_waits_its_turn(self):
         self.patch(winrun, "under_idle_run", lambda: False)

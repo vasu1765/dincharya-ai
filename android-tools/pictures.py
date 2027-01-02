@@ -26,6 +26,7 @@ import winrun
 
 PICTURES = "app.dincharya.e2e.PicturesTest"
 NAME = re.compile(r"[a-z-]+-(light|dark)-(en|hi)-(100|200)\.png")
+CLEAN = "Nothing left on the phone: no permission, no alarms"
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -67,6 +68,13 @@ def take(phone, folder):
     return sorted(names)
 
 
+def leftovers(lab):
+    """What the lab app still has on the phone after the last class: it should be nothing."""
+    permission = lab.shell(f"dumpsys package {winrun.APP} | grep -F 'POST_NOTIFICATIONS: granted=true'", check=False).strip()
+    alarms = lab.shell(f"dumpsys alarm | grep -E 'Alarm\\{{.* {re.escape(winrun.APP)}\\}}'", check=False).strip()
+    return ", ".join(word for word, found in (("LEFT: permission for notifications", permission), ("LEFT: alarms", alarms)) if found) or CLEAN
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     winrun.add_app_argument(parser)
@@ -75,6 +83,7 @@ def main(argv=None):
     parser.add_argument("--address-file", help="private file with the https address that leads to the backend; else adb reverse")
     parser.add_argument("--serial")
     parser.add_argument("--note", default="", help="a line for the list, for example the proven commit of the app")
+    parser.add_argument("--minutes", type=int, default=15, help="of the phone, for the tests and pictures together (default 15)")
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
     winrun.require_idle_run()
@@ -89,18 +98,20 @@ def main(argv=None):
         if install.main(["--tests", *phone_options]):
             return 1
         began = time.monotonic()
-        results = e2e.run(classes, file, args.serial, 600, args.address_file)
+        results = e2e.run(classes, file, args.serial, 600, args.address_file, args.minutes)
         minutes = (time.monotonic() - began) / 60
     folder.mkdir(mode=0o700)
-    names = take(longrun.Lab(args.serial).phone(), folder)
+    lab = longrun.Lab(args.serial)
+    names = take(lab.phone(), folder)
+    left = leftovers(lab)
     lines = [f"App: commit {commit}", f"Service and bot: commit {server}", f"Made: {datetime.now():%Y-%m-%d %H:%M}, invented data, {minutes:.1f} minutes of the phone",
              *([args.note] if args.note else []),
              *(f"{'PASSED' if passed else 'FAILED'}: {name.rsplit('.', 1)[1]}, {tests} tests, {failures} failed" for name, tests, failures, passed in results),
-             "", *names]
+             left, "", *names]
     with open(os.open(folder / "list.txt", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
         out.write("\n".join(lines) + "\n")
     print("\n".join(lines[:-len(names) or None]), f"{len(names)} pictures in {folder}", sep="\n")
-    return 0 if names and all(row[3] for row in results) else 1
+    return 0 if names and all(row[3] for row in results) and left == CLEAN else 1
 
 
 if __name__ == "__main__":
