@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Does a reminder ring on the phone, and how late? Only the lab app, with an invented reminder and without a laptop.
+
+    ring.py                  the cases below, about two minutes each. The phone must not be in use: the screen goes off.
+    ring.py --case doze      one of them
+    ring.py before-restart   prepares a restart; then the owner restarts and unlocks the phone
+    ring.py after-restart    looks what happened, within 25 minutes
+
+The book of reminders is written into the lab app, and the lab app of the last build is installed again, which makes it set its alarms as
+after any update. The receipt in the book says when it rang. Of the phone's own state only lines that name the lab app are read."""
+import argparse
+import base64
+from datetime import datetime, timedelta, timezone
+import json
+import sys
+import time
+
+import install
+import winrun
+
+CASES = {"background": "screen on, another app in front", "off": "screen off", "killed": "screen off, process ended",
+         "doze": "screen off, process ended, Doze forced"}
+BOOK = "no_backup/reminders.json"
+IST = timezone(timedelta(hours=5, minutes=30))
+SOON, LATER = 100, 1500              # seconds from the installation to the due time
+
+
+def book(now, due):
+    """A phone that was chosen and has fetched {id: due}."""
+    at = lambda moment: moment.isoformat(timespec="seconds")
+    return dict(phone="00000000-0000-4000-8000-00000000000a", channel="phone_first", checked_at=at(now),
+                reminders=[dict(id=key, event_id=key, title="Invented reminder", starts=at(when), due=at(when)) for key, when in due.items()])
+
+
+def late(saved, key):
+    """Seconds from the due time to the receipt, or None while there is none."""
+    for receipt in saved.get("receipts", ()):
+        if receipt["reminder"]["id"] == key and receipt["what"] == "Shown":
+            return (datetime.fromisoformat(receipt["at"]) - datetime.fromisoformat(receipt["reminder"]["due"])).total_seconds()
+    return None
+
+
+class Lab:
+    def __init__(self, serial):
+        self.root = winrun.Root.find()
+        self.phone = winrun.Phone(self.root, serial)
+        self.apk = self.root.tool("src", *install.FILES[0][0].split("/"))
+        install.verify(self.root, self.apk, winrun.APP)
+
+    def shell(self, line, **options):
+        return self.phone.text("shell", line, **options)
+
+    def inside(self, line, **options):
+        return self.shell(f"run-as {winrun.APP} sh -c '{line}'", **options)
+
+    def now(self):
+        return datetime.fromtimestamp(int(self.shell("date +%s")), IST)
+
+    def prepare(self, *seconds):
+        """Keys and due times, with their alarms set."""
+        self.shell(f"pm grant --user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS", check=False)
+        now = self.now()
+        due = {str(900 + n): now + timedelta(seconds=s) for n, s in enumerate(seconds)}
+        text = base64.b64encode(json.dumps(book(now, due)).encode()).decode()
+        self.inside(f"mkdir -p no_backup; echo {text} | base64 -d > {BOOK}")
+        if "Success" not in self.phone.text("install", "--user", "0", "-r", "-t", winrun.windows_path(self.apk), timeout=180):
+            raise winrun.Refused("the phone did not install it")
+        for _ in range(20):
+            if set(due) <= set(self.saved().get("alarms", ())):
+                return due
+            time.sleep(1)
+        raise winrun.Refused("the app set no alarms after its update")
+
+    def saved(self):
+        try:
+            return json.loads(self.inside(f"cat {BOOK}", check=False))
+        except ValueError:
+            return {}
+
+    def on_screen(self, key):
+        """Only our lines leave the phone; a notification of another app is never read."""
+        return f"tag={key}" in self.shell(f"dumpsys notification | grep NotificationRecord | grep pkg={winrun.APP}", check=False)
+
+    def clean(self):
+        self.shell("dumpsys deviceidle unforce", check=False)
+        self.shell(f"am force-stop --user 0 {winrun.APP}", check=False)
+        self.inside(f"rm -f {BOOK}", check=False)
+
+
+def run(lab, case):
+    due = lab.prepare(SOON)["900"]
+    lab.shell("input keyevent KEYCODE_HOME")
+    if case != "background":
+        lab.shell("input keyevent KEYCODE_SLEEP")
+        time.sleep(3)
+    if case in ("killed", "doze"):
+        lab.shell(f"am kill --user 0 {winrun.APP}")
+        time.sleep(2)
+        if lab.phone.pid():
+            print("  note: the process still lives")
+    idle = lab.shell("dumpsys deviceidle force-idle").strip().splitlines()[-1] if case == "doze" else ""
+    left = (due - lab.now()).total_seconds()
+    if left < 5:
+        raise winrun.Refused("the preparation took too long")
+    print(f"{case}: {CASES[case]}. {idle} Due in {left:.0f} s", flush=True)
+    time.sleep(left + 15)
+    seconds, shown = late(lab.saved(), "900"), lab.on_screen("900")
+    passed = seconds is not None and seconds <= 10 and shown
+    print(f"{'PASSED' if passed else 'FAILED'}: {case}, " + ("no receipt" if seconds is None else f"rang {seconds:.1f} s after the due time") + (", on the screen" if shown else ", not on the screen"), flush=True)
+    return passed
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    winrun.add_app_argument(parser)
+    parser.add_argument("step", nargs="?", choices=("cases", "before-restart", "after-restart"), default="cases")
+    parser.add_argument("--case", action="append", choices=CASES)
+    parser.add_argument("--serial")
+    args = parser.parse_args(argv)
+    winrun.require_app(args.app_id)
+    lab = Lab(args.serial)
+    if args.step == "before-restart":
+        lab.prepare(SOON, LATER)
+        print("Ready. Restart the phone now and unlock it once.")
+        return 0
+    try:
+        if args.step == "after-restart":
+            saved = lab.saved()
+            first, second = late(saved, "900"), "901" in saved.get("alarms", ())
+            there = winrun.APP in lab.shell(f"dumpsys alarm | grep {winrun.APP}", check=False)
+            print(f"due during the restart: {'no receipt' if first is None else f'shown {first:.0f} s late'}; the later alarm is {'set' if second and there else 'NOT set'}")
+            return 0 if first is not None and second and there else 1
+        return 0 if all([run(lab, case) for case in args.case or CASES]) else 1
+    finally:
+        lab.clean()
+
+
+if __name__ == "__main__":
+    sys.exit(winrun.main_guard(main))
