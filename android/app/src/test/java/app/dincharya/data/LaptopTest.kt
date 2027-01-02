@@ -158,6 +158,31 @@ class LaptopTest {
     }
 
     @Test
+    fun `after refresh a screen that is opened later asks too`() = runTest {
+        val laptop = laptop()
+        suspend fun look() = laptop.learning().first { !it.loading }
+        look()
+        laptop.refresh()                                             // a saved change, while nobody looks at this path
+        look()
+        assertEquals(2, wire.asked.size)
+    }
+
+    @Test
+    fun `an answer that was under way at the change is not taken for fresh`() = runTest {
+        val laptop = laptop()
+        val gate = CompletableDeferred<Unit>().also { wire.gate = it }
+        val screen = backgroundScope.launch { laptop.today().first { !it.loading } }      // it also fetches the days ahead
+        runCurrent()
+        laptop.refresh()
+        gate.complete(Unit)
+        screen.join()
+        runCurrent()
+        assertEquals(1, wire.asked.count { it == "dashboard" })
+        laptop.today().first { !it.loading }
+        assertEquals(2, wire.asked.count { it == "dashboard" })
+    }
+
+    @Test
     fun `refresh asks once more, and a screen recovers by itself`() = runTest {
         val laptop = laptop()
         val seen = screen(laptop.learning())

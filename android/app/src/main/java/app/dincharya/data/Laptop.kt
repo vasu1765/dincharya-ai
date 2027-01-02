@@ -136,7 +136,11 @@ class Laptop(
     override fun reflection() = read("reflection", Reflection.serializer())
     override fun settings() = read("settings", SavedSettings.serializer())
 
-    override fun refresh() = round.update { it + 1 }
+    /** Also for a screen that is opened later: after a change no earlier answer is fresh, not even one that is still on its way. */
+    override fun refresh() = synchronized(this) {
+        round.update { it + 1 }
+        reached.clear()
+    }
 
     private fun agendaPath(from: LocalDate, to: LocalDate) = "agenda?from=$from&to=$to"
     private fun panchangPath(date: LocalDate) = "panchang/day?date=$date"
@@ -187,11 +191,12 @@ class Laptop(
     private suspend fun <T> load(session: Session, path: String, kind: KSerializer<T>): Pair<Answer<T>?, Problem?> {
         val wire = session.wire ?: return null to Problem.NotConnected
         reached.remove(path)
+        val asked = round.value
         return try {
             val text = wire.get(path)
             note(session, LinkState.Connected)
             val answer = parse(text, kind) ?: return null to Problem.Unexpected
-            keep(session, path, text)
+            keep(session, path, text, asked)
             if (path == DASHBOARD) scope.launch(io) { keepAhead(session) }
             answer to null
         } catch (error: IOException) {
@@ -254,11 +259,11 @@ class Laptop(
 
     // -- copies on this phone -------------------------------------------------------------------------------------------
 
-    private fun keep(session: Session, path: String, text: String) {
+    private fun keep(session: Session, path: String, text: String, asked: Int) {
         synchronized(this) {
             if (this.session.value !== session) return
             val now = clock.now()
-            reached[path] = now.toInstant()
+            if (round.value == asked) reached[path] = now.toInstant()
             disk { store.save(path, text, now.toInstant()); lastSaved.value = now }
         }
     }
