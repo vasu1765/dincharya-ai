@@ -42,14 +42,14 @@ def late(saved, key):
 
 
 class Lab:
-    def __init__(self, serial):
+    def __init__(self, serial, again=False):
         self.root = winrun.Root.find()
         self.phone = winrun.Phone(self.root, serial)
-        built = self.root.tool("src", *install.FILES[0][0].split("/"))
-        self.apk = self.root.path / "out" / "ring.apk"              # a copy: another agent may build meanwhile
-        shutil.copyfile(built, self.apk)
+        self.apk = self.root.path / "out" / "ring.apk"
+        if not again:                                               # a copy: another agent may build meanwhile
+            print("revision", (self.root.path / "apk.commit").read_text().split()[-1][:12])
+            shutil.copyfile(self.root.tool("src", *install.FILES[0][0].split("/")), self.apk)
         install.verify(self.root, self.apk, winrun.APP)
-        print("revision", (self.root.path / "apk.commit").read_text().split()[-1][:12])
 
     def shell(self, line, **options):
         return self.phone.text("shell", line, **options)
@@ -119,10 +119,11 @@ def main(argv=None):
     winrun.add_app_argument(parser)
     parser.add_argument("step", nargs="?", choices=("cases", "before-restart", "after-restart"), default="cases")
     parser.add_argument("--case", action="append", choices=CASES)
+    parser.add_argument("--again", action="store_true", help="the APK of the last run of this script, not that of the last build")
     parser.add_argument("--serial")
     args = parser.parse_args(argv)
     winrun.require_app(args.app_id)
-    lab = Lab(args.serial)
+    lab = Lab(args.serial, args.again)
     if args.step == "before-restart":
         lab.prepare(SOON, LATER)
         print("Ready. Restart the phone now and unlock it once.")
