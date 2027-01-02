@@ -184,10 +184,11 @@ class Lab:
         """What Android says about the energy of the lab app and of the VPN since the last full charge. Nothing of other apps is printed."""
         found = []
         for name in (winrun.APP, VPN):
-            text = self.shell("dumpsys", "batterystats", "--charged", name, timeout=60, check=False)
-            # the part about one app begins with its number, as u0a123
-            number = re.search(r"^\s+(u0a\d+):$", text, re.M)
-            use = re.search(rf"^\s+UID {number[1]}: ([\d.]+)", text, re.M | re.I) if number else None
+            listed = self.shell("cmd", "package", "list", "packages", "-U", "--user", "0", name, check=False)
+            number = re.search(rf"^package:{re.escape(name)} uid:10(\d+)$", listed, re.M)
+            # filtered on the phone: the list there has every app
+            line = self.shell(f"dumpsys batterystats --charged {name} | grep -m 1 'UID u0a{int(number[1])}: '", timeout=60, check=False) if number else ""
+            use = re.search(r": ([\d.]+)", line)
             found.append(f"{name}: {use[1] + ' mAh' if use else 'not given'}")
         return "energy since the last full charge: " + "; ".join(found)
 

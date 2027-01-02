@@ -5,4 +5,5 @@
     <string name="pair_bad">This picture or link is not from your laptop. Make a new one there.</string>
     <string name="pair_yes">Connect</string>
     <string name="pair_no">Cancel</string>
+    <string name="problem_bot_off">Dincharya is stopped on the laptop, so nothing was changed. Start it there, then try again.</string>
 </resources>

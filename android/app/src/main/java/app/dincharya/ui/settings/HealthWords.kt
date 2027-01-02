@@ -73,6 +73,7 @@ internal fun Problem.inWords(): String = stringResource(
         Problem.TokenRefused -> R.string.settings_problem_token
         Problem.DatabaseAway -> R.string.settings_problem_database
         Problem.NotReady -> R.string.settings_problem_not_ready
+        Problem.BotOff -> R.string.problem_bot_off
         Problem.BadAddress -> R.string.settings_problem_address
         Problem.CalendarAway, Problem.NotFound, Problem.Unexpected -> R.string.unreadable
     },
