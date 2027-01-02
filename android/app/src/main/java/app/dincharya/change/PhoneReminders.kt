@@ -31,7 +31,8 @@ interface PhoneReminders {
 
     /** False when the laptop did not take the choice. */
     suspend fun choose(channel: Channel): Boolean
-    fun refresh()
+    /** [always]: also while Telegram is chosen, for the page that shows the choice. */
+    fun refresh(always: Boolean = false)
 
     /** The page of Android where the owner can repair this. */
     fun settingsFor(missing: Missing): Intent?
@@ -40,6 +41,6 @@ interface PhoneReminders {
 object NoPhoneReminders : PhoneReminders {
     override val state = MutableStateFlow(RemindersState())
     override suspend fun choose(channel: Channel) = false
-    override fun refresh() {}
+    override fun refresh(always: Boolean) {}
     override fun settingsFor(missing: Missing): Intent? = null
 }

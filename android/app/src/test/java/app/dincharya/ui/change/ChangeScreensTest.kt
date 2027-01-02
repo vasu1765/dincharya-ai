@@ -85,7 +85,7 @@ internal class FakeReminders(state: RemindersState = RemindersState()) : PhoneRe
     override val state = MutableStateFlow(state)
     var refreshed = 0
     override suspend fun choose(channel: Channel): Boolean { state.value = state.value.copy(channel = channel); return true }
-    override fun refresh() { refreshed++ }
+    override fun refresh(always: Boolean) { refreshed++ }
     override fun settingsFor(missing: Missing) = if (missing == Missing.NotConfirmed) null else Intent("test")
 }
 

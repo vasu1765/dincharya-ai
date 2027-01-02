@@ -1,8 +1,5 @@
 package app.dincharya.ui.change
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -24,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +36,7 @@ import app.dincharya.change.PhoneReminders
 import app.dincharya.change.Unsent
 import app.dincharya.change.changes
 import app.dincharya.data.AppData
+import app.dincharya.reminders.Reminders
 import app.dincharya.ui.Navigator
 import app.dincharya.ui.areas.hidesAmounts
 import app.dincharya.ui.areas.hidingAmounts
@@ -64,7 +61,7 @@ fun RemindersScreen(data: AppData, nav: Navigator) {
     val today = rememberNow(data.clock).toLocalDate()
     val hide = hidesAmounts(data)
     val words = words()
-    LaunchedEffect(reminders) { reminders.refresh() }
+    LaunchedEffect(reminders) { reminders.refresh(always = true) }
     Column(Modifier.fillMaxSize()) {
         PartTopBar(stringResource(R.string.reminders_title), onBack = nav::back)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
@@ -94,29 +91,22 @@ fun RemindersScreen(data: AppData, nav: Navigator) {
 internal fun Unsent.inWords(hide: Boolean, today: LocalDate) =
     stringResource(if (done) R.string.unsent_done else R.string.unsent_later, title.hidingAmounts(hide), words().moment(at.inIndia(), today))
 
-/** Counts at once. The question of Android comes before the phone is chosen; after a refusal Telegram goes on alone. */
+/** Counts at once. Then Android asks; after a refusal Telegram goes on alone, and the page says what is missing. */
 @Composable
 private fun Channels(reminders: PhoneReminders, chosen: Channel?) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var busy by remember { mutableStateOf(false) }
     var refused by remember { mutableStateOf(false) }
-    var wanted by rememberSaveable { mutableStateOf<Channel?>(null) }
-    fun choose(channel: Channel) {
+    val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { reminders.refresh() }
+    fun press(channel: Channel) {
         busy = true
         refused = false
-        scope.launch { refused = !reminders.choose(channel); busy = false }
-    }
-    val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        wanted?.takeIf { allowed }?.let(::choose)
-        wanted = null
-        reminders.refresh()
-    }
-    fun press(channel: Channel) {
-        val allowed = Build.VERSION.SDK_INT < 33 ||
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        if (channel == Channel.Telegram || allowed) choose(channel)
-        else { wanted = channel; question.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        scope.launch {
+            refused = !reminders.choose(channel)
+            busy = false
+            if (!refused && channel != Channel.Telegram) Reminders.permissionToAsk(context)?.let(question::launch)
+        }
     }
     if (chosen == null) SecondLine(stringResource(R.string.channel_unknown), Modifier.padding(16.dp, 4.dp))
     Column(Modifier.fillMaxWidth().selectableGroup()) {

@@ -10,13 +10,18 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import app.dincharya.change.Changes
+import app.dincharya.change.LocalChanges
+import app.dincharya.change.RemindersOfThisPhone
 import app.dincharya.data.AppData
 import app.dincharya.data.Appearance
+import app.dincharya.reminders.Reminders
 import app.dincharya.ui.App
 import app.dincharya.ui.Language
 import app.dincharya.ui.Screens
@@ -42,13 +47,20 @@ class MainActivity : ComponentActivity() {
                 })
             }
         }
+        val changes = Changes.of(this, data) { RemindersOfThisPhone(applicationContext) }
         setContent {
-            DincharyaApp(data) { dark ->                                 // the clock and the battery stay readable
+            CompositionLocalProvider(LocalChanges provides changes) { DincharyaApp(data) { dark ->                                 // the clock and the battery stay readable
                 // not `auto`: with it Android lays its own light strip behind its three buttons, also in the dark app
                 val bars = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(bars, bars)
-            }
+            } }
         }
+    }
+
+    /** What was changed elsewhere, and whether this phone may still ring. */
+    override fun onStart() {
+        super.onStart()
+        Reminders.refreshSoon(this)
     }
 }
 

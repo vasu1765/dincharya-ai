@@ -35,8 +35,8 @@ class Changes(
         private var only: Changes? = null
 
         /** The one of this process, beside the one [AppData]. */
-        fun of(context: Context, data: AppData): Changes = only?.takeIf { it.calls === data.calls } ?: synchronized(this) {
-            Changes(data.calls, Unfinished(context.applicationContext.getSharedPreferences("changes", Context.MODE_PRIVATE))).also { only = it }
+        fun of(context: Context, data: AppData, reminders: () -> PhoneReminders = { NoPhoneReminders }): Changes = only?.takeIf { it.calls === data.calls } ?: synchronized(this) {
+            Changes(data.calls, Unfinished(context.applicationContext.getSharedPreferences("changes", Context.MODE_PRIVATE)), reminders()).also { only = it }
         }
     }
 }

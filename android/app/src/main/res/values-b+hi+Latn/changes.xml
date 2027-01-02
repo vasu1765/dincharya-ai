@@ -2,7 +2,6 @@
 <resources>
     <string name="add">Jodein</string>
     <string name="new_schedule">Naya schedule</string>
-    <string name="change_named">%1$s badlein</string>
     <string name="what_and_when">Kya aur kab</string>
     <string name="name_of_schedule">Naam</string>
     <string name="one_line_enough">Ek line kaafi hai, jaise “Dentist tomorrow 4 pm”. Ise laptop padhta hai.</string>
@@ -98,16 +97,13 @@
     <string name="first_dates">Pehli tareekhein</string>
     <string name="answer_until">Aap %1$s tak jawab de sakte hain</string>
     <string name="overlaps_title">Usi samay</string>
-    <string name="overlap_line">%1$s, %2$s</string>
     <string name="op_pause">%1$s ko rokein</string>
     <string name="op_resume">%1$s phir shuru karein</string>
     <string name="op_cancel">%1$s cancel karein?</string>
     <string name="op_skip">%1$s ek baar chhodein</string>
     <string name="op_move">%1$s ko ek baar badlein</string>
     <string name="op_restore">%1$s wapas layein</string>
-    <string name="saved_named">%1$s save ho gaya.</string>
     <string name="saved_plain">Save ho gaya.</string>
-    <string name="saved_cancelled">%1$s cancel ho gaya.</string>
     <string name="saved_already">Yeh pehle hi save ho chuka tha.</string>
     <string name="confirmed_at">%1$s par confirm hua</string>
     <string name="add_another">Ek aur jodein</string>
@@ -188,7 +184,6 @@
     <string name="missing_battery">Battery bachane ke liye Android is app ko rokta hai</string>
     <string name="missing_confirmed">Laptop ne abhi is phone ke reminders confirm nahi kiye</string>
     <string name="open_android">Android ki settings kholne ke liye dabayein</string>
-    <string name="rings_here">is phone par bajega</string>
     <string name="link_trying">Laptop dhoondh rahe hain</string>
     <string name="link_phone_offline">Is phone par network nahi hai.</string>
     <string name="link_laptop_away">Laptop jawab nahi deta. Kya woh on hai, aur dono taraf Tailscale on hai?</string>

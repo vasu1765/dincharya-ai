@@ -2,7 +2,6 @@
 <resources>
     <string name="add">जोड़ें</string>
     <string name="new_schedule">नया शेड्यूल</string>
-    <string name="change_named">%1$s बदलें</string>
     <string name="what_and_when">क्या और कब</string>
     <string name="name_of_schedule">नाम</string>
     <string name="one_line_enough">एक पंक्ति काफ़ी है, जैसे “Dentist tomorrow 4 pm”। इसे लैपटॉप पढ़ता है।</string>
@@ -98,16 +97,13 @@
     <string name="first_dates">पहली तारीख़ें</string>
     <string name="answer_until">आप %1$s तक जवाब दे सकते हैं</string>
     <string name="overlaps_title">उसी समय</string>
-    <string name="overlap_line">%1$s, %2$s</string>
     <string name="op_pause">%1$s को रोकें</string>
     <string name="op_resume">%1$s को फिर शुरू करें</string>
     <string name="op_cancel">%1$s रद्द करें?</string>
     <string name="op_skip">%1$s को एक बार छोड़ें</string>
     <string name="op_move">%1$s को एक बार बदलें</string>
     <string name="op_restore">%1$s वापस लाएँ</string>
-    <string name="saved_named">%1$s सेव हो गया।</string>
     <string name="saved_plain">सेव हो गया।</string>
-    <string name="saved_cancelled">%1$s रद्द हो गया।</string>
     <string name="saved_already">यह पहले ही सेव हो चुका था।</string>
     <string name="confirmed_at">%1$s पर पुष्टि हुई</string>
     <string name="add_another">एक और जोड़ें</string>
@@ -188,7 +184,6 @@
     <string name="missing_battery">बैटरी बचाने के लिए Android इस ऐप को रोकता है</string>
     <string name="missing_confirmed">लैपटॉप ने अभी इस फ़ोन के रिमाइंडर की पुष्टि नहीं की</string>
     <string name="open_android">Android की सेटिंग खोलने के लिए दबाएँ</string>
-    <string name="rings_here">इस फ़ोन पर बजेगा</string>
     <string name="link_trying">लैपटॉप खोज रहे हैं</string>
     <string name="link_phone_offline">इस फ़ोन पर नेटवर्क नहीं है।</string>
     <string name="link_laptop_away">लैपटॉप जवाब नहीं देता। क्या वह चालू है, और दोनों ओर Tailscale चालू है?</string>

@@ -2,7 +2,6 @@
 <resources>
     <string name="add">Add</string>
     <string name="new_schedule">New schedule</string>
-    <string name="change_named">Change %1$s</string>
     <string name="what_and_when">What and when</string>
     <string name="name_of_schedule">Name</string>
     <string name="one_line_enough">One line is enough, such as “Dentist tomorrow 4 pm”. The laptop reads it.</string>
@@ -98,16 +97,13 @@
     <string name="first_dates">First dates</string>
     <string name="answer_until">You can answer until %1$s</string>
     <string name="overlaps_title">At the same time</string>
-    <string name="overlap_line">%1$s, %2$s</string>
     <string name="op_pause">Pause %1$s</string>
     <string name="op_resume">Start %1$s again</string>
     <string name="op_cancel">Cancel %1$s?</string>
     <string name="op_skip">Skip %1$s once</string>
     <string name="op_move">Move %1$s once</string>
     <string name="op_restore">Bring %1$s back</string>
-    <string name="saved_named">%1$s is saved.</string>
     <string name="saved_plain">It is saved.</string>
-    <string name="saved_cancelled">%1$s is cancelled.</string>
     <string name="saved_already">It was saved already.</string>
     <string name="confirmed_at">Confirmed at %1$s</string>
     <string name="add_another">Add another</string>
@@ -188,7 +184,6 @@
     <string name="missing_battery">Android limits this app to save battery</string>
     <string name="missing_confirmed">The laptop has not confirmed the reminders of this phone yet</string>
     <string name="open_android">Press to open the settings of Android</string>
-    <string name="rings_here">rings on this phone</string>
     <string name="link_trying">Looking for the laptop</string>
     <string name="link_phone_offline">This phone has no network.</string>
     <string name="link_laptop_away">The laptop does not answer. Is it on, and is Tailscale on at both ends?</string>

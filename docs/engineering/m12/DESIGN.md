@@ -85,7 +85,7 @@ Red is used for the sentence only, never for a button.
 
 ## 6. Today, Calendar, Assistant
 
-- **Next up** opens the schedule at that date, like the line in the list. Below the title: "in 50 min", and "rings on this phone" when the alarm is set here.
+- **Next up** opens the schedule at that date, like the line in the list. Below the title: "in 50 min". Whether this phone rings stands on the page for reminders.
 - **Add** stands at the bottom right as one button with its word. Every list ends with free space, so that its last line can be scrolled above it and above the field of the Assistant.
 - **Legend**, once under the month until it is closed, later behind "What do the signs mean?": "Moon: the Tithi at sunrise. Dots: appointments; three dots mean three or more. Diamond: festival." TalkBack reads the exact number in any case.
 - **Hidden amounts** are hidden in every list and title of Today, Calendar, Schedules, Check and Assistant. In a field that is being edited the owner sees what is typed. The note under the switch says so.
