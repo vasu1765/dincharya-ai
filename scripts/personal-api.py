@@ -7,6 +7,8 @@
   stop    stop it and leave it off.
   status  read only: what runs and what is missing.
   token   a new token for the phone, shown once. The former one stops working at once.
+  pair    pair https://NAME.ts.net: connects the phone. It asks the service at that address, makes a new token and shows both as a picture for
+          the phone's camera. Afterwards `pair` alone is enough. The former token stops working only if the address answers.
   dev     for tests: dev CONTAINER [PORT] runs the same image on port 8788 against that disposable test database, with its own token and a
           release name that begins with `test-`. It prints one JSON line and removes everything on Ctrl+C.
 
@@ -19,12 +21,14 @@ import json
 import os
 from pathlib import Path
 import runpy
+import re
 import secrets
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import quote
 
 REPO = Path(__file__).resolve().parents[1]
 PROJECT, PORT = "dincharya-api", 8787
@@ -130,6 +134,24 @@ def answers(port):
         line.close()
 
 
+def reached(address):
+    """Asked through Windows, where Tailscale runs, with its ordinary check of the certificate. Without a token the service says 401."""
+    try:
+        found = subprocess.run(["curl.exe", "-s", "-m", "15", "-o", "NUL", "-w", "%{http_code}", address + "/v1/health"], capture_output=True, text=True,
+                               timeout=30, cwd="/mnt/c/Windows")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Problem(f"Windows could not ask ({type(exc).__name__})") from None
+    return found.stdout.strip() == "401"
+
+
+def show(address, token, app="dincharya"):
+    """The link opens only the app with this word; the lab app has its own."""
+    link = f"{app}://connect?address={quote(address, safe='')}&token={token}"
+    print("\n".join(runpy.run_path(str(REPO / "scripts/qr.py"))["lines"](link)))
+    print("On the phone: open the camera, point it at the picture, tap the link, then Connect.\n"
+          "The picture holds the token: no photo of it, and close this window afterwards.")
+
+
 class Personal:
     """The installed release and its private folder."""
 
@@ -194,6 +216,20 @@ class Personal:
         if not self.folder.is_dir():
             raise Problem("run personal-api.py setup first")
         print("Token for the phone. It is not shown again:\n" + new_token(self.folder))
+
+    def pair(self, address=None):
+        """The address may be that of `tailscale serve`: https with an ordinary certificate, and nothing behind the name."""
+        if not (self.folder / "token.sha256").exists():
+            raise Problem("run personal-api.py setup first")
+        kept = self.folder / "address"
+        address = (address or (kept.read_text() if kept.exists() else "")).strip().rstrip("/")
+        if not re.fullmatch(r"https://[a-z0-9-]+(\.[a-z0-9-]+)+(:[0-9]{2,5})?", address):
+            raise Problem("give the address that `tailscale serve status` shows: pair https://NAME.ts.net")
+        if not reached(address):
+            raise Problem("the service does not answer at this address, so nothing was changed. Look at personal-api.py status and at "
+                          "`tailscale serve status` in PowerShell")
+        private(kept, address + "\n")
+        show(address, new_token(self.folder))
 
     def status(self):
         def there(name):
@@ -263,10 +299,12 @@ def main(argv):
             dev(*rest)
         elif command in ("start", "stop") and rest == ["--auto"]:
             getattr(Personal(), command)(auto=True)
+        elif command == "pair" and len(rest) < 2:
+            Personal().pair(*rest)
         elif command in ("setup", "start", "stop", "status", "token") and not rest:
             getattr(Personal(), command)()
         else:
-            sys.exit("usage: personal-api.py setup | start | stop | status | token | dev CONTAINER [PORT]")
+            sys.exit("usage: personal-api.py setup | start | stop | status | token | pair [ADDRESS] | dev CONTAINER [PORT]")
     except Exception as exc:
         known = isinstance(exc, Problem) or type(exc).__name__ == "Halt"
         sys.exit(f"The service for the app, {command}: {exc if known else type(exc).__name__}.")
