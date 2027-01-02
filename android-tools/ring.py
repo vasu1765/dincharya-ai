@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Does a reminder ring on the phone, and how late? Only the lab app, with an invented reminder and a laptop that is away.
 
-    ring.py                  the cases below, about four minutes each, Doze 45. The phone must not be in use: the screen goes off.
+    ring.py                  the cases below, about four minutes each, Doze 70. The phone must not be in use: the screen goes off.
     ring.py --case doze      one of them
     ring.py --case doze --backend FILE --address-file FILE
-                             the reminder comes from the disposable service (api_backend.py --minutes 70), over the https address in that private
+                             the reminder comes from the disposable service (api_backend.py --minutes 90), over the https address in that private
                              file: does its receipt reach the laptop while the phone is still in Doze?
     ring.py --again look     what happened, after the connection to the phone was lost
     ring.py before-restart   prepares a restart; the owner restarts and unlocks the phone within two minutes after "Ready"
@@ -45,7 +45,7 @@ PERMISSION = f"--user 0 {winrun.APP} android.permission.POST_NOTIFICATIONS"
 PORT = 8791                                            # only for the moment of connecting, over adb
 NOTES = "/data/local/tmp/dincharya-ring"
 IST = timezone(timedelta(hours=5, minutes=30))
-SOON, LATER, DEEP = 180, 1500, 2400  # seconds from the preparation to the due time. Nearer than half an hour Android refuses deep Doze
+SOON, LATER, DEEP = 180, 1500, 3900  # seconds from the preparation to the due time. This phone refuses deep Doze with an alarm clock within an hour
 
 
 def book(now, due):
@@ -267,7 +267,7 @@ def run(lab, case, laptop=None):
     if case == "doze":
         idle = lab.shell("dumpsys deviceidle force-idle").strip()
         if "deep idle mode" not in idle:
-            raise winrun.Refused("no deep Doze: " + idle)
+            raise winrun.Refused("no deep Doze (an alarm clock of any app within the next hour prevents it): " + idle)
     now = lab.now()
     begun, left = int(now.timestamp()) + 1, (due - now).total_seconds()
     if left < 15:
