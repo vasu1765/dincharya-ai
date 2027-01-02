@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminder_channel">रिमाइंडर</string>
+    <string name="reminder_locked">रिमाइंडर</string>
+    <string name="reminder_later_10">10 मिनट बाद</string>
+    <string name="reminder_later_60">1 घंटे बाद</string>
+    <string name="reminder_done">हो गया</string>
+    <string name="reminder_unchecked">%1$s के बाद से जाँचा नहीं गया</string>
+    <plurals name="reminders_overdue">
+        <item quantity="one">फ़ोन बंद रहने पर %1$d रिमाइंडर छूट गया</item>
+        <item quantity="other">फ़ोन बंद रहने पर %1$d रिमाइंडर छूट गए</item>
+    </plurals>
+</resources>

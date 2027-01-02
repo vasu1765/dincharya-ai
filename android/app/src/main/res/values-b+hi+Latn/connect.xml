@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_title">Is laptop se connect karein?</string>
+    <string name="pair_note">Tabhi aage badhein jab yeh picture aapne abhi apne laptop par banayi ho. Yeh abhi ke connection ki jagah legi.</string>
+    <string name="pair_bad">Yeh picture ya link aapke laptop ki nahi hai. Wahan nayi banayein.</string>
+    <string name="pair_yes">Connect karein</string>
+    <string name="pair_no">Cancel</string>
+    <string name="problem_bot_off">Laptop par Dincharya band hai, isliye kuch nahi badla. Use wahan chalu karein, phir dobara koshish karein.</string>
+</resources>

@@ -40,6 +40,9 @@ enum class Problem {
     /** The database runs, but Dincharya is not switched on in it, as after a restore. */
     NotReady,
 
+    /** Only for a change: the service runs, the bot that would do it does not. Nothing was handed in; the same action may be sent again. */
+    BotOff,
+
     /** Only Panchang, and questions about it. */
     CalendarAway,
 
@@ -127,6 +130,9 @@ data class ConnectionState(val address: String, val hasToken: Boolean)
 const val USUAL_ADDRESS = "http://127.0.0.1:8787"
 
 interface Connections {
+    /** How the laptop is reached at this moment, for one line on the screen. It changes only while a screen is open or a call is made. */
+    val link: StateFlow<Link>
+
     /** Null until it has been read from the phone. */
     val state: StateFlow<ConnectionState?>
 

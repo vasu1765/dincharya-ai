@@ -2,11 +2,16 @@ package app.dincharya.data
 
 import java.io.IOException
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.SocketEffect
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestWatcher
@@ -77,12 +82,45 @@ class ApiTest {
     }
 
     @Test
-    fun `it can read and ask, and nothing else`() =
-        assertEquals(setOf("get", "ask"), Wire::class.java.declaredMethods.map { it.name }.toSet())
+    fun `it can read, ask and hand in an action, and nothing else`() =
+        assertEquals(setOf("get", "ask", "act"), Wire::class.java.declaredMethods.map { it.name }.toSet())
 
     @Test
-    fun `no laptop is an IOException`() {
+    fun `an action goes once in the body, and a refusal keeps its words`() = runTest {
+        answer(202, "{}")
+        val action = Action("a1", "schedule.pause", JsonObject(mapOf("revision" to JsonPrimitive(1))))
+        api.act(action)
+        val asked = server.takeRequest()
+        assertEquals("POST /v1/actions", "${asked.method} ${asked.url.encodedPath}")
+        assertEquals("""{"id":"a1","kind":"schedule.pause","fields":{"revision":1}}""", asked.body!!.utf8())
+        answer(422, """{"error":{"code":"invalid_parameter","message":"title is missing"}}""")
+        val error = runCatching { api.act(action) }.exceptionOrNull() as ApiError
+        assertEquals("invalid_parameter" to "title is missing", error.code to error.said)
+        assertFalse(error.toString().contains("title"))
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `no connection never left, a connection lost later is another thing`() = runTest {
+        server.enqueue(MockResponse.Builder().onRequestStart(SocketEffect.CloseSocket()).build())
+        val lost = runCatching { api.act(Action("a1", "x", JsonObject(emptyMap()))) }.exceptionOrNull()
+        assertTrue("$lost", lost is IOException && lost !is NeverLeft)
         server.close()
-        assertThrows(IOException::class.java) { runTest { api.get("health") } }
+        val refused = runCatching { api.get("health") }.exceptionOrNull()
+        assertTrue("$refused", refused is NeverLeft)
+        assertEquals(LinkState.ServiceAway, linkOf(refused as IOException, online = true, local = true))
+    }
+
+    @Test
+    fun `a certificate that nobody vouches for is refused`() = runTest {
+        val own = HeldCertificate.Builder().addSubjectAlternativeName(server.hostName).build()
+        server.close()
+        MockWebServer().use { secure ->
+            secure.useHttps(HandshakeCertificates.Builder().heldCertificate(own).build().sslSocketFactory())
+            secure.start()
+            val error = runCatching { Api(secure.url("/"), TOKEN).get("health") }.exceptionOrNull()
+            assertEquals(LinkState.CertificateRefused, linkOf(error as IOException, online = true, local = false))
+            assertEquals(0, secure.requestCount)                         // the token did not go out
+        }
     }
 }

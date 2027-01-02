@@ -31,7 +31,8 @@ GRANTED = {
     "beta.reflection_status(bigint,bigint)"}
 # Milestone 12: one write, which only hands in, and its reads.
 GRANTED_M12 = {
-    "beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)", "beta.app_result(bigint,bigint,uuid)", "beta.app_rules(bigint,bigint,uuid)"}
+    "beta.app_submit(bigint,bigint,uuid,text,jsonb,integer)", "beta.app_result(bigint,bigint,uuid)", "beta.app_rules(bigint,bigint,uuid)",
+    "beta.phone_feed(bigint,bigint,uuid)"}
 OURS = "n.nspname !~ '^pg_' AND n.nspname<>'information_schema'"
 MIDNIGHT = "((now() AT TIME ZONE 'Asia/Kolkata')::date::timestamp AT TIME ZONE 'Asia/Kolkata')"
 

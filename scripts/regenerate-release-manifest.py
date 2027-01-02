@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs/daily-release.sha256"
 ENTRY_POINTS = ("dincharya/daily_live.py", "dincharya/daily_launcher.py", "dincharya/api/app.py")
-SERVICE = ("scripts/personal-api.py", "ops/api-compose.yaml", "ops/api-requirements.txt")        # the app's service
+SERVICE = ("scripts/personal-api.py", "scripts/qr.py", "ops/api-compose.yaml", "ops/api-requirements.txt")        # the app's service
 PINS = "database/experimental/stage1/archive_lifecycle/MIGRATION_PINS.txt"
 UNIFIED = "database/experimental/unified/MANIFEST.sha256"
 SUFFIX = {
@@ -38,7 +38,7 @@ SUFFIX = {
                                                   "e0046_00_yesterday.sql", "e0047_00_routine_steps.sql"],
     "database/experimental/poll_order/MANIFEST.sha256": ["e0048_00_poll_order.sql"],
     "database/experimental/m11/MANIFEST.sha256": ["e0049_00_reader.sql"],
-    "database/experimental/m12/MANIFEST.sha256": ["e0050_00_actions.sql"]}
+    "database/experimental/m12/MANIFEST.sha256": ["e0050_00_actions.sql", "e0051_00_phone_reminders.sql"]}
 EVIDENCE = (
     "tests/test_m2_feedback_regressions.py",
     "tests/test_m2_review_remediation.py",

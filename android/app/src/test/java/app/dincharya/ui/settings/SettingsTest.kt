@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import app.dincharya.data.Action
 import app.dincharya.data.AnswerStore
 import app.dincharya.data.AppData
 import app.dincharya.data.Appearance
@@ -126,6 +127,7 @@ class SettingsTest : ScreenTest() {
         val away = object : Wire {
             override suspend fun get(path: String): String = throw IOException("away")
             override suspend fun ask(question: String): String = throw IOException("away")
+            override suspend fun act(action: Action): String = throw IOException("away")
         }
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         val laptop = Laptop(store, keys, scope, exampleClock, Dispatchers.Unconfined, { true }) { away }
