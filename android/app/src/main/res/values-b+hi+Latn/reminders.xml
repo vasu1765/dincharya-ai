@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reminder_channel">Reminders</string>
+    <string name="reminder_locked">Reminder</string>
+    <string name="reminder_later_10">10 min baad</string>
+    <string name="reminder_later_60">1 ghante baad</string>
+    <string name="reminder_done">Ho gaya</string>
+    <string name="reminder_unchecked">%1$s ke baad se check nahi hua</string>
+    <plurals name="reminders_overdue">
+        <item quantity="one">Phone band rehne par %1$d reminder chhoot gaya</item>
+        <item quantity="other">Phone band rehne par %1$d reminders chhoot gaye</item>
+    </plurals>
+</resources>
